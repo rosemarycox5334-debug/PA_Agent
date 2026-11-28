@@ -3,12 +3,12 @@ import json
 
 import pytest
 
-from pa_agent.ai.glm_flash_lite import local_diagnosis
+from pa_agent.ai.lite_contract import local_diagnosis
 from pa_agent.ai.json_validator import JsonValidator, Ok
 from pa_agent.ai.lite_output_normalize import visible_local_diagnosis_text
 from pa_agent.ai.local_cycle_forecast import classify_cycle
 from tests.integration.conftest import make_frame
-from tests.unit.test_glm_flash_lite import payload
+from tests.unit.test_lite_contract import payload
 
 
 def test_classify_never_returns_unknown():
@@ -23,7 +23,7 @@ def test_local_diagnosis_carries_determined_cycle():
 
 
 def test_validator_fills_diagnosis_cycle_from_structure():
-    result = JsonValidator().validate("stage2", json.dumps(payload()), glm_flash_lite=True,
+    result = JsonValidator().validate("stage2", json.dumps(payload()), lite_contract=True,
         kline_frame=make_frame(), stage1_json=local_diagnosis(make_frame()))
     assert isinstance(result, Ok), result
     summary = result.obj["diagnosis_summary"]
@@ -38,7 +38,7 @@ def test_panel_chip_has_no_unknown_cycle():
     from pa_agent.gui.decision_panel import DecisionPanel
     app = QApplication.instance() or QApplication([])
     panel = DecisionPanel()
-    result = JsonValidator().validate("stage2", json.dumps(payload()), glm_flash_lite=True,
+    result = JsonValidator().validate("stage2", json.dumps(payload()), lite_contract=True,
         kline_frame=make_frame(), stage1_json=local_diagnosis(make_frame()))
     panel.set_decision(result.obj["decision"], diagnosis_summary=result.obj["diagnosis_summary"])
     assert "未知" not in panel._cycle_label.text()
@@ -54,7 +54,7 @@ def test_main_window_replaces_legacy_unknown_cycle():
     from pa_agent.gui.main_window import MainWindow
     from pa_agent.config.settings import Settings
     from pa_agent.util.threading import CancelToken
-    from tests.unit.test_glm_flash_lite import orch, reply
+    from tests.unit.test_lite_contract import orch, reply
     app = QApplication.instance() or QApplication([])
     o = orch(side_effect=[reply(payload())])
     record = o.submit(frame=make_frame(), cancel_token=CancelToken(), on_event=lambda e: None)

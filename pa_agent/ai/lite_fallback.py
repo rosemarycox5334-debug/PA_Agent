@@ -1,4 +1,4 @@
-"""Stage-level spare channel: sensenova-6.8-flash-lite when the primary 429s.
+"""Stage-level spare channel: spare-6.8-flash-lite when the primary 429s.
 
 Why this exists (measured 2026-10-30 on the real PA stage-2 prompt, ~107k
 prompt tokens):
@@ -31,8 +31,8 @@ import threading
 import time
 from typing import Any, Callable
 
-from pa_agent.ai.deepseek_client import AIUsage, AIReply, CancelledError
-from pa_agent.ai.sensenova_fallback import NEUTRAL_PROGRESS_TEXT
+from pa_agent.ai.llm_client import AIUsage, AIReply, CancelledError
+from pa_agent.ai.spare_lane import NEUTRAL_PROGRESS_TEXT
 
 logger = logging.getLogger(__name__)
 
@@ -52,10 +52,10 @@ TokenFn = Callable[[str], None] | None
 
 
 def is_lite_eligible(base_url: str | None) -> bool:
-    """True only for the SenseNova gateway, where the primary key also works."""
-    from pa_agent.ai.sensenova_fallback import is_sensenova_fallback_eligible
+    """True only for the 备用通道 gateway, where the primary key also works."""
+    from pa_agent.ai.spare_lane import is_spare_lane_eligible
 
-    return is_sensenova_fallback_eligible(base_url)
+    return is_spare_lane_eligible(base_url)
 
 
 def shape_user_tail(messages: list[dict]) -> list[dict]:

@@ -1,6 +1,6 @@
 """TRAE Work CN API client for PA Agent.
 
-Implements the same interface as :class:`pa_agent.ai.deepseek_client.DeepSeekClient`
+Implements the same interface as :class:`pa_agent.ai.llm_client.LLMClient`
 (``stream_chat`` and ``update_provider``) but talks to TRAE Work CN's
 non-OpenAI endpoint ``/api/ide/v1/llm_raw_chat`` (Server-Sent Events).
 
@@ -26,7 +26,7 @@ import time
 import uuid
 from typing import Any, Callable, TYPE_CHECKING
 
-from pa_agent.ai.deepseek_client import AIReply, AIUsage, CancelledError
+from pa_agent.ai.llm_client import AIReply, AIUsage, CancelledError
 from pa_agent.ai.trae_connector import (
     _TRAE_API_CHAT_PATH,
     _TRAE_APP_ID,

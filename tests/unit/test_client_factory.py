@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from pa_agent.ai.client_factory import create_ai_client
-from pa_agent.ai.deepseek_client import DeepSeekClient
+from pa_agent.ai.llm_client import LLMClient
 from pa_agent.ai.qoder_client import QoderClient
 from pa_agent.ai.trae_client import TraeClient
 from pa_agent.config.settings import AIProviderSettings
@@ -15,7 +15,7 @@ def test_create_ai_client_openclaw_uses_deepseek_client() -> None:
         api_key="test",
     )
     client = create_ai_client(settings)
-    assert isinstance(client, DeepSeekClient)
+    assert isinstance(client, LLMClient)
 
 
 def test_create_ai_client_openclaw_twc_uses_trae_client() -> None:

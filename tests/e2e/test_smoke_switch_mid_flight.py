@@ -49,7 +49,7 @@ def _make_ctx_slow_stage2(tmp_path):
             deadline = time.monotonic() + 5.0
             while time.monotonic() < deadline:
                 if cancel_token is not None and cancel_token.is_set():
-                    from pa_agent.ai.deepseek_client import CancelledError
+                    from pa_agent.ai.llm_client import CancelledError
                     raise CancelledError("cancelled by token")
                 time.sleep(0.05)
             return _make_reply(VALID_STAGE2_ORDER)

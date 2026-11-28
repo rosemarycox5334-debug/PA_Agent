@@ -6,7 +6,7 @@ import json
 import pytest
 
 from pa_agent.ai.json_validator import Ok, ValidationError
-from pa_agent.ai.sensenova_fallback import (
+from pa_agent.ai.spare_lane import (
     FreeCandidate,
     FreeStageFailure,
     FreeStageSuccess,

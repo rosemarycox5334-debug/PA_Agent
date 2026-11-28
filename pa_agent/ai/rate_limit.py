@@ -2,7 +2,7 @@
 
 TRAE Work CN 早已内置指数退避，但走 OpenAI 兼容协议的 deepseek/商汤等 provider
 此前完全没有 429 处理：一次瞬时限流直接让整轮分析失败。本模块提供统一识别与退避，
-供 DeepSeekClient 等客户端复用。
+供 LLMClient 等客户端复用。
 """
 from __future__ import annotations
 

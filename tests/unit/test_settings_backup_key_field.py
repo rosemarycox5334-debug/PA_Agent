@@ -1,4 +1,4 @@
-"""Settings dialog: GLM backup key field appears only for the SenseNova URL."""
+"""Settings dialog: 备用 backup key field appears only for the 备用通道 URL."""
 from __future__ import annotations
 
 import pytest
@@ -49,7 +49,7 @@ def test_saving_builds_fallback_chain(qapp, monkeypatch, tmp_path):
     import pa_agent.gui.settings_dialog as mod
     path = tmp_path / "settings.json"
     monkeypatch.setattr(mod, "SETTINGS_JSON_PATH", path)
-    from pa_agent.ai.glm_backup import BACKUP_BASE_URL, BACKUP_MODEL
+    from pa_agent.ai.backup_channel import BACKUP_BASE_URL, BACKUP_MODEL
     from pa_agent.config.settings import load_settings
     s = Settings()
     s.provider.base_url = "https://token.sensenova.cn/v1"
@@ -70,7 +70,7 @@ def test_clearing_key_removes_glm_fallback(qapp, monkeypatch, tmp_path):
     import pa_agent.gui.settings_dialog as mod
     path = tmp_path / "settings.json"
     monkeypatch.setattr(mod, "SETTINGS_JSON_PATH", path)
-    from pa_agent.ai.glm_backup import BACKUP_MODEL, ensure_backup_fallback
+    from pa_agent.ai.backup_channel import BACKUP_MODEL, ensure_backup_fallback
     from pa_agent.config.settings import load_settings
     s = Settings()
     s.provider.base_url = "https://token.sensenova.cn/v1"

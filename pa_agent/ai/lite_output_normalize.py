@@ -1,4 +1,4 @@
-"""Format-only normalization for the exact GLM lite contract.
+"""Format-only normalization for the exact 备用 lite contract.
 
 Unexpected model wording is repaired locally instead of surfacing an error:
 direction aliases are normalized, and an unusable ("unpredictable") direction

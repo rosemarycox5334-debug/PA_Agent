@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 
 _QODER_MODEL = "openclaw_qc"
 # Default model key for Qoder CN's chat/ask API.
-# "auto" lets Qoder CN select the best model; "qmodel_38max" = Qwen3.8-Max.
+# "auto" lets Qoder CN select the best model; "qmodel_38max" = 模型3.8-Max.
 _QODER_DEFAULT_INTERNAL_MODEL = "auto"
 
 # Qoder CN sidecar WebSocket endpoint (local only).

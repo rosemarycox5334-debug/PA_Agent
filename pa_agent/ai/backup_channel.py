@@ -22,26 +22,26 @@ BACKUP_MODEL: str = _BACKUP["model"]
 BACKUP_BASE_URL: str = _BACKUP["base"]
 
 
-def _is_sensenova(base_url: str | None) -> bool:
-    from pa_agent.ai.sensenova_fallback import is_sensenova_fallback_eligible
+def _is_spare_gateway(base_url: str | None) -> bool:
+    from pa_agent.ai.spare_lane import is_spare_lane_eligible
 
-    return is_sensenova_fallback_eligible(base_url)
+    return is_spare_lane_eligible(base_url)
 
 
 def is_gateway_base(base_url: str | None) -> bool:
     """额外网关也允许配置该备用链路。"""
-    from pa_agent.ai.ark_gateway import is_gateway_base as _ark
+    from pa_agent.ai.gateway_pool import is_gateway_base as _ark
 
     return _ark(base_url)
 
 
 def is_backup_eligible(base_url: str | None) -> bool:
     """备用 Key 输入框何时显示：主通道支持备用时。"""
-    return _is_sensenova(base_url) or is_gateway_base(base_url)
+    return _is_spare_gateway(base_url) or is_gateway_base(base_url)
 
 
 def ensure_backup_fallback(provider: Any) -> bool:
-    """Attach the glm-4-flash fallback when primary gateway + a GLM key are present.
+    """Attach the 备用模型 fallback when primary gateway + a 备用 key are present.
 
     Returns True when a fallback entry was appended. Idempotent: an existing
     glm entry (same model and base_url) is left untouched.
@@ -68,12 +68,12 @@ def ensure_backup_fallback(provider: Any) -> bool:
     return True
 
 
-def is_sensenova_base(base_url: str | None) -> bool:
+def is_spare_gateway_base(base_url: str | None) -> bool:
     """Public helper for the settings UI (kept for backward compatibility)."""
-    return _is_sensenova(base_url)
+    return _is_spare_gateway(base_url)
 
 
 def backup_fallback_available(provider: Any) -> bool:
-    """True when the GLM key is set and the primary gateway supports a backup."""
+    """True when the 备用 key is set and the primary gateway supports a backup."""
     return (is_backup_eligible(getattr(provider, "base_url", ""))
             and bool(str(getattr(provider, "backup_glm_api_key", "") or "").strip()))

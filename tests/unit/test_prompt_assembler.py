@@ -341,7 +341,7 @@ def test_stage1_stage2_system_prompt_byte_identical(assembler: PromptAssembler):
 
 
 def test_stage2_continuation_prefix_chain_reuses_stage1(assembler: PromptAssembler):
-    """DeepSeek-style prefix chain: S2 reuses entire S1 message prefix."""
+    """上游-style prefix chain: S2 reuses entire S1 message prefix."""
     frame = _make_frame()
     stage1_messages = assembler.build_stage1(frame)
     stage1_json = {

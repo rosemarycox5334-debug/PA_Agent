@@ -85,25 +85,25 @@ def is_account_level_error(exc: BaseException | str | None) -> bool:
 
 
 def is_gateway_base(base_url: str | None) -> bool:
-    """True when *base_url* points at the Ark OpenAI-compatible gateway."""
+    """True when *base_url* points at the 主网关 OpenAI-compatible gateway."""
     url = (base_url or "").strip().lower()
     return "volces.com" in url or "volcengine" in url or "ark.cn-beijing" in url
 
 
 def resolve_gateway_model(model: str) -> str:
-    """Translate a friendly alias to the real Ark model ID (identity otherwise)."""
+    """Translate a friendly alias to the real 主网关 model ID (identity otherwise)."""
     raw = (model or "").strip()
     return GATEWAY_MODEL_ALIASES.get(raw.lower(), raw)
 
 
 def gateway_fallback_models(primary_model: str) -> list[str]:
-    """Ark pool minus whichever model is already primary, order preserved."""
+    """主网关 pool minus whichever model is already primary, order preserved."""
     current = resolve_gateway_model(primary_model).strip()
     return [m for m in GATEWAY_MODEL_POOL if m != current]
 
 
 def ensure_gateway_fallbacks(provider: Any) -> int:
-    """Append other Ark models to ``provider.fallbacks``; return how many were added.
+    """Append other 主网关 models to ``provider.fallbacks``; return how many were added.
 
     Idempotent: candidates already present (same base_url + model) are skipped, so
     repeated analyses never duplicate the chain. Only active for the Ark gateway.

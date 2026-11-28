@@ -1,4 +1,4 @@
-"""DeepSeek AI client (OpenAI-compatible API)."""
+"""OpenAI-compatible LLM client."""
 from __future__ import annotations
 
 import logging
@@ -11,7 +11,7 @@ if TYPE_CHECKING:
 
 from pa_agent.config.settings import AIProviderSettings
 from pa_agent.ai.rate_limit import call_with_rate_limit_backoff, is_rate_limit_error
-from pa_agent.ai.sensenova_fallback import is_sensenova_fallback_eligible
+from pa_agent.ai.spare_lane import is_spare_lane_eligible
 from pa_agent.util.mask_secret import mask_secret
 from pa_agent.ai.mimo_compat import (
     ReasoningCache,
@@ -76,12 +76,12 @@ class CancelledError(Exception):
     """Raised when a cancel_token is set before or during an API call."""
 
 
-def _is_deepseek_native(base_url: str) -> bool:
+def _is_native_api(base_url: str) -> bool:
     return "deepseek.com" in (base_url or "").lower()
 
 
-def _is_deepseek_model(model: str) -> bool:
-    """True for DeepSeek model ids; excludes QClaw/WorkBuddy/TRAE/Qoder Agent aliases."""
+def _is_native_model(model: str) -> bool:
+    """True for 上游 model ids; excludes QClaw/WorkBuddy/TRAE/Qoder Agent aliases."""
     m = (model or "").lower()
     if m in ("openclaw", "openclaw_wb", "openclaw_twc", "openclaw_qc"):
         return False
@@ -127,7 +127,7 @@ def _is_openclaw_agent_model(model: str) -> bool:
 
 
 def supports_kv_prefix_chain(settings: AIProviderSettings | None) -> bool:
-    """Whether Stage 2 may chain after Stage 1 messages for DeepSeek KV prefix cache.
+    """Whether Stage 2 may chain after Stage 1 messages for 上游 KV prefix cache.
 
     OpenClaw Agent routes misread ``system + stage1_user + stage2_user`` as a
     finished chat and reply with prose menus; those providers stay standalone.
@@ -138,16 +138,16 @@ def supports_kv_prefix_chain(settings: AIProviderSettings | None) -> bool:
         return False
     if _is_openclaw_agent_model(settings.model):
         return False
-    # B.AI 代理真实 DeepSeek 模型，同样支持 KV prefix cache（两级推理链）。
+    # 第三方网关 代理真实 上游 模型，同样支持 KV prefix cache（两级推理链）。
     return (
-        _is_deepseek_native(settings.base_url)
+        _is_native_api(settings.base_url)
         or _is_bai(settings.base_url)
-        or _is_deepseek_model(settings.model)
+        or _is_native_model(settings.model)
     )
 
 
 def _extract_cached_prompt_tokens(usage: Any) -> int:
-    """Read KV-cache hit count from provider usage (DeepSeek or OpenAI-compat)."""
+    """Read KV-cache hit count from provider usage (上游 or OpenAI-compat)."""
     if usage is None:
         return 0
     hit = getattr(usage, "prompt_cache_hit_tokens", None)
@@ -164,8 +164,8 @@ def _extract_cached_prompt_tokens(usage: Any) -> int:
 def _effective_api_model(settings: AIProviderSettings) -> str:
     """Model id sent to the upstream API (resolve provider aliases)."""
     if _is_ark(settings.base_url):
-        # 方舟：deepseek-flash 等习惯名自动翻译成真实模型 ID。
-        from pa_agent.ai.ark_gateway import resolve_gateway_model
+        # 主网关：deepseek-flash 等习惯名自动翻译成真实模型 ID。
+        from pa_agent.ai.gateway_pool import resolve_gateway_model
 
         return resolve_gateway_model(settings.model)
     if _is_workbuddy_agent(settings):
@@ -200,8 +200,8 @@ def _is_minimax(base_url: str) -> bool:
     return "minimax.io" in url or "minimax.com" in url
 
 
-def _is_sensenova(base_url: str) -> bool:
-    """SenseNova (token.sensenova.cn) OpenAI-compatible gateway.
+def _is_spare_gateway(base_url: str) -> bool:
+    """备用通道 (token.spare.cn) OpenAI-compatible gateway.
 
     Provides deepseek-v4-flash 等 DeepSeek 模型的免费代理；其 max_tokens 上限为
     384000（低于默认 _PRACTICAL_UNLIMITED_MAX_TOKENS），需单独限流以避免 400。
@@ -210,7 +210,7 @@ def _is_sensenova(base_url: str) -> bool:
 
 
 def _is_ark(base_url: str) -> bool:
-    """火山方舟 Ark (ark.cn-beijing.volces.com) OpenAI-compatible gateway.
+    """主网关 主网关 (ark.cn-beijing.volces.com) OpenAI-compatible gateway.
 
     与 DSH 侧实测一致（2026-11）：
       - ``thinking.type`` 只认 ``enabled`` / ``disabled``，不接受 DeepSeek 原生的
@@ -219,14 +219,14 @@ def _is_ark(base_url: str) -> bool:
       - ``max_tokens`` 上限按模型不同（豆包等为 262144），项目默认 384000 会 400。
       - 部分模型（如 Kimi-K3.1-Pro）只接受 ``temperature=1``，关闭思考时
         项目注入的 ``temperature=0`` 会被拒，因此 Ark 一律不发送 temperature。
-    注意：检测 base_url 优先于 _is_deepseek_model —— 格式随网关而非模型。
+    注意：检测 base_url 优先于 _is_native_model —— 格式随网关而非模型。
     """
     url = (base_url or "").lower()
     return "volces.com" in url or "volcengine" in url
 
 
 def _is_bai(base_url: str) -> bool:
-    """B.AI (api.b.ai) OpenAI-compatible gateway.
+    """第三方网关 (api.b.ai) OpenAI-compatible gateway.
 
     B.AI 提供 deepseek-v4-flash 与 deepseek-v4-flash-vision-exp 等真实 DeepSeek
     推理模型。与 DSH 内置的 B.AI 路由一致：
@@ -235,26 +235,26 @@ def _is_bai(base_url: str) -> bool:
       - max_tokens 上限极低（官方路由配 8192），远超默认 _GLOBAL_MAX_OUTPUT_TOKENS
         （384000）会直接 400；
       - 多轮对话必须回传 assistant 消息的 reasoning_content。
-    注意：检测 base_url 优先于 _is_deepseek_model —— 通过 B.AI 代理调用
+    注意：检测 base_url 优先于 _is_native_model —— 通过 B.AI 代理调用
     deepseek 模型时，限流与格式随网关而非 DeepSeek 原生。
     """
     return "b.ai" in (base_url or "").lower()
 
 
-# Packy claude-officially returns 400 if max_tokens exceeds model output cap.
+# Packy 模型-officially returns 400 if max_tokens exceeds model output cap.
 _PACKY_CLAUDE_MAX_OUTPUT_TOKENS = 128_000
-# DeepSeek API: max_tokens must be in [1, 393216].
+# 上游 API: max_tokens must be in [1, 393216].
 _DEEPSEEK_MAX_OUTPUT_TOKENS = 393_216
-# SenseNova API: max_tokens is model-specific (per /v1/models max_output_length).
-# glm-5.2: [1, 131072]; deepseek-v4-flash / sensenova-*-flash-lite: [1, 65536].
-# Global gateway hard cap observed on several OpenAI-compatible proxies (incl. SenseNova).
+# 备用通道 API: max_tokens is model-specific (per /v1/models max_output_length).
+# glm-5.2: [1, 131072]; deepseek-v4-flash / spare-*-flash-lite: [1, 65536].
+# Global gateway hard cap observed on several OpenAI-compatible proxies (incl. 备用通道).
 _GLOBAL_MAX_OUTPUT_TOKENS = 384_000
 _SENSENOVA_GLM_MAX_OUTPUT_TOKENS = 131_072
 _SENSENOVA_DEFAULT_MAX_OUTPUT_TOKENS = 65_536
-# B.AI (api.b.ai) 网关：deepseek-v4-flash 的 completion 上限（官方路由配 8192）。
-# 超过此值 B.AI 会返回 400，因此单独限流。
+# 第三方网关 (api.b.ai) 网关：deepseek-v4-flash 的 completion 上限（官方路由配 8192）。
+# 超过此值 第三方网关 会返回 400，因此单独限流。
 _BAI_MAX_OUTPUT_TOKENS = 8_192
-# 火山方舟 Ark：模型级上限不同（豆包 Seed-2.1 为 262144），统一取较安全的 32768。
+# 主网关 Ark：模型级上限不同（豆包 Seed-2.1 为 262144），统一取较安全的 32768。
 # 实测两阶段最长输出约 14k tokens，32768 足够且不会触发 400。
 _ARK_MAX_OUTPUT_TOKENS = 32_768
 
@@ -309,7 +309,7 @@ def _thinking_enabled(extra_body: dict[str, Any], effort: str | None) -> bool:
 
 
 def _packy_anthropic_messages_api(settings: AIProviderSettings) -> bool:
-    """Packy claude-officially uses Anthropic Messages API (no role=system in messages)."""
+    """Packy 模型-officially uses Anthropic Messages API (no role=system in messages)."""
     return _is_packyapi(settings.base_url) and "claude" in (settings.model or "").lower()
 
 
@@ -357,20 +357,20 @@ def _provider_max_output_tokens(settings: AIProviderSettings) -> int:
     model = (settings.model or "").lower()
     if _is_packyapi(settings.base_url) and "claude" in model:
         cap = _PACKY_CLAUDE_MAX_OUTPUT_TOKENS
-    elif _is_deepseek_native(settings.base_url):
+    elif _is_native_api(settings.base_url):
         cap = _DEEPSEEK_MAX_OUTPUT_TOKENS
-    elif _is_sensenova(settings.base_url):
+    elif _is_spare_gateway(settings.base_url):
         _smodel = (settings.model or "").lower()
         if "glm" in _smodel:
             cap = _SENSENOVA_GLM_MAX_OUTPUT_TOKENS
         else:
             cap = _SENSENOVA_DEFAULT_MAX_OUTPUT_TOKENS
     elif _is_bai(settings.base_url):
-        # B.AI deepseek-v4-flash 等模型的 completion 上限很低（官方配 8192）。
-        # 检测 base_url 优先于 _is_deepseek_model，因为走 B.AI 网关时格式随网关。
+        # 第三方网关 deepseek-v4-flash 等模型的 completion 上限很低（官方配 8192）。
+        # 检测 base_url 优先于 _is_native_model，因为走 第三方网关 网关时格式随网关。
         cap = _BAI_MAX_OUTPUT_TOKENS
     elif _is_ark(settings.base_url):
-        # 火山方舟：默认 384000 超过模型上限（如豆包 262144），会直接 400。
+        # 主网关：默认 384000 超过模型上限（如豆包 262144），会直接 400。
         cap = _ARK_MAX_OUTPUT_TOKENS
     elif _is_mimo(settings):
         cap = mimo_max_output_tokens(settings.model)
@@ -401,12 +401,12 @@ def _resolve_thinking_params(
     _effort = reasoning_effort if reasoning_effort is not None else settings.reasoning_effort
     model = settings.model or ""
 
-    if _is_sensenova(settings.base_url):
-        # SenseNova (token.sensenova.cn) 是商汤日日新网关，位于 OpenAI 兼容
+    if _is_spare_gateway(settings.base_url):
+        # 备用通道 (token.spare.cn) 是商汤日日新网关，位于 OpenAI 兼容
         # 代理，支持 deepseek-v4-flash 等模型。其 thinking.type 只接受
-        # "enabled" / "disabled" / "auto"，不接受 DeepSeek 原生的 "adaptive"。
-        # 注意：检测 base_url 优先于 _is_deepseek_model，因为用户通过
-        # SenseNova 代理调用 deepseek 模型时，参数格式随网关而非 DeepSeek 原生。
+        # "enabled" / "disabled" / "auto"，不接受 上游 原生的 "adaptive"。
+        # 注意：检测 base_url 优先于 _is_native_model，因为用户通过
+        # 备用通道 代理调用 deepseek 模型时，参数格式随网关而非 上游 原生。
         if _thinking:
             extra_body = {"thinking": {"type": "enabled"}}
             return extra_body, _effort or "medium"
@@ -415,12 +415,12 @@ def _resolve_thinking_params(
             return extra_body, None
 
     if _is_bai(settings.base_url):
-        # B.AI (api.b.ai) 网关代理真实 DeepSeek 推理模型（deepseek-v4-flash 等），
-        # thinking 请求格式用 DeepSeek 原生风格（thinkingFormat=deepseek）：
+        # 第三方网关 (api.b.ai) 网关代理真实 上游 推理模型（deepseek-v4-flash 等），
+        # thinking 请求格式用 上游 原生风格（thinkingFormat=deepseek）：
         # thinking.type=adaptive + output_config.effort。
-        # B.AI 声明的 reasoningEfforts 只有 low/medium/high（无 max），
+        # 第三方网关 声明的 reasoningEfforts 只有 low/medium/high（无 max），
         # 把 "max" 夹到 "high" 以免上游 400。
-        # 注意：检测 base_url 优先于 _is_deepseek_model。
+        # 注意：检测 base_url 优先于 _is_native_model。
         _effort = _adaptive_output_effort(_effort)
         if _effort == "max":
             _effort = "high"
@@ -437,20 +437,20 @@ def _resolve_thinking_params(
             return extra_body, None
 
     if _is_ark(settings.base_url):
-        # 火山方舟：thinking.type 只认 enabled/disabled（不接受 adaptive），
+        # 主网关：thinking.type 只认 enabled/disabled（不接受 adaptive），
         # 强度用 reasoning_effort；上游只支持 low/medium/high。
-        # 不论设置里选的是什么，方舟一律用 low（实测 low 比 high/max 快数倍，
+        # 不论设置里选的是什么，主网关一律用 low（实测 low 比 high/max 快数倍，
         # 且关闭思考时正文冗长、反而更慢）。
         if _thinking:
-            from pa_agent.ai.ark_gateway import GATEWAY_THINKING_EFFORT
+            from pa_agent.ai.gateway_pool import GATEWAY_THINKING_EFFORT
 
             return {"thinking": {"type": "enabled"}}, GATEWAY_THINKING_EFFORT
         return {"thinking": {"type": "disabled"}}, None
 
-    if _is_deepseek_native(settings.base_url) or _is_deepseek_model(model):
-        # DeepSeek v4+ requires thinking.type=adaptive + output_config.effort;
+    if _is_native_api(settings.base_url) or _is_native_model(model):
+        # 上游 v4+ requires thinking.type=adaptive + output_config.effort;
         # the old "enabled"/"disabled" values are no longer accepted.
-        # Also covers DeepSeek models proxied through non-native gateways (e.g. QClaw).
+        # Also covers 上游 models proxied through non-native gateways (e.g. QClaw).
         if _thinking:
             extra_body: dict[str, Any] = {
                 "thinking": {"type": "adaptive"},
@@ -482,7 +482,7 @@ def _resolve_thinking_params(
         return extra_body, None
 
     if _is_mimo(settings):
-        # MiMo: DeepSeek-style reasoning via chat_template_kwargs.enable_thinking
+        # MiMo: 上游-style reasoning via chat_template_kwargs.enable_thinking
         return resolve_mimo_thinking_extra_body(thinking=_thinking), (
             _effort or "medium" if _thinking else None
         )
@@ -495,7 +495,7 @@ def _resolve_thinking_params(
     )
 
     if _is_packyapi(settings.base_url) and "claude" in model.lower():
-        # Packy (e.g. claude-officially): budget_tokens only; reasoning_effort rejected.
+        # Packy (e.g. 模型-officially): budget_tokens only; reasoning_effort rejected.
         budget = _effort_budget_tokens(_effort, max_output=max_out)
         return (
             {"thinking": {"type": "enabled", "budget_tokens": budget}},
@@ -503,7 +503,7 @@ def _resolve_thinking_params(
         )
 
     if _is_kkai_openai_proxy(settings.base_url):
-        # KKAI claude-opus-4-5: reasoning_effort -> 503 paprika_mode on some routes.
+        # KKAI 模型-opus-4-5: reasoning_effort -> 503 paprika_mode on some routes.
         budget = _effort_budget_tokens(_effort, max_output=max_out)
         return (
             {"thinking": {"type": "enabled", "budget_tokens": budget}},
@@ -531,8 +531,8 @@ def _resolve_thinking_params(
     return {}, _effort or "medium"
 
 
-class DeepSeekClient:
-    """Thin wrapper around the OpenAI-compatible DeepSeek API."""
+class LLMClient:
+    """Thin wrapper around the OpenAI-compatible 上游 API."""
 
     def __init__(self, settings: AIProviderSettings, logger_: logging.Logger | None = None) -> None:
         self._settings = settings
@@ -552,7 +552,7 @@ class DeepSeekClient:
         cancel_token: "CancelToken | None" = None,
         timeout_s: float = 600.0,
     ) -> AIReply:
-        """Send *messages* to the DeepSeek API and return a structured reply.
+        """Send *messages* to the 上游 API and return a structured reply.
 
         Raises CancelledError if cancel_token is set before the call.
         Never sends temperature/top_p/presence_penalty/frequency_penalty.
@@ -575,7 +575,7 @@ class DeepSeekClient:
 
         masked_key = mask_secret(self._settings.api_key)
         self._log.debug(
-            "DeepSeekClient.chat: model=%s thinking=%s effort=%s max_tokens=%s "
+            "LLMClient.chat: model=%s thinking=%s effort=%s max_tokens=%s "
             "system_hoisted=%s key=...%s msgs=%d",
             self._settings.model,
             _thinking_on,
@@ -593,9 +593,9 @@ class DeepSeekClient:
             "base_url": self._settings.base_url,
             "api_key": self._settings.api_key,
         }
-        # SenseNova free-fallback path: fail fast on 429/transient SDK retries
+        # 备用通道 free-fallback path: fail fast on 429/transient SDK retries
         # so the orchestrator can rotate free candidates without long waits.
-        _sensenova_fast_fail = is_sensenova_fallback_eligible(self._settings.base_url)
+        _sensenova_fast_fail = is_spare_lane_eligible(self._settings.base_url)
         if _sensenova_fast_fail:
             _openai_kwargs["max_retries"] = 0
         client = _OpenAI(**_openai_kwargs)
@@ -613,8 +613,8 @@ class DeepSeekClient:
             create_kwargs["reasoning_effort"] = _effort
         # When thinking mode is OFF, set temperature=0 for maximum instruction-following
         # fidelity and JSON format compliance.  Thinking mode is incompatible with
-        # temperature (DeepSeek/Anthropic spec), so we only inject it when safe.
-        # 火山方舟部分模型（如 Kimi-K3.1-Pro）只接受 temperature=1，因此不发送该参数。
+        # temperature (上游/Anthropic spec), so we only inject it when safe.
+        # 主网关部分模型（如 模型-K3.1-Pro）只接受 temperature=1，因此不发送该参数。
         if not _thinking_on and not _is_ark(self._settings.base_url):
             create_kwargs["temperature"] = 0
         _rl_kwargs: dict[str, Any] = {
@@ -635,7 +635,7 @@ class DeepSeekClient:
             )
         except Exception as exc:
             latency_ms = (time.monotonic() - t0) * 1000
-            self._log.error("DeepSeekClient API error after %.0f ms: %s", latency_ms, exc)
+            self._log.error("LLMClient API error after %.0f ms: %s", latency_ms, exc)
             raise
 
         latency_ms = (time.monotonic() - t0) * 1000
@@ -690,12 +690,12 @@ class DeepSeekClient:
         }
 
         self._log.debug(
-            "DeepSeekClient.chat done: latency=%.0f ms tokens=%d/%d",
+            "LLMClient.chat done: latency=%.0f ms tokens=%d/%d",
             latency_ms, usage.prompt_tokens, usage.completion_tokens,
         )
 
         # Log KV-cache hit rate so operators can monitor savings.
-        # DeepSeek硬盘缓存：prompt_cache_hit_tokens 是命中缓存的 token 数。
+        # 上游硬盘缓存：prompt_cache_hit_tokens 是命中缓存的 token 数。
         if usage.prompt_tokens > 0:
             hit_rate = usage.cached_prompt_tokens / usage.prompt_tokens * 100
             self._log.info(
@@ -726,7 +726,7 @@ class DeepSeekClient:
         cancel_token: "CancelToken | None" = None,
         timeout_s: float = 600.0,
     ) -> AIReply:
-        """Stream *messages* to the DeepSeek API, calling callbacks per token.
+        """Stream *messages* to the 上游 API, calling callbacks per token.
 
         Follows the official DeepSeek streaming example exactly:
         - reasoning_content tokens arrive first (thinking phase)
@@ -751,12 +751,12 @@ class DeepSeekClient:
 
         if is_openclaw_twc_model(self._settings.model):
             raise RuntimeError(
-                "模型 openclaw_twc 必须使用 TRAE Work CN 路由，但当前仍在使用 DeepSeekClient。"
+                "模型 openclaw_twc 必须使用 TRAE Work CN 路由，但当前仍在使用 LLMClient。"
                 "请在「AI 模型」设置中重新保存，或重启应用后再分析。"
             )
         if is_openclaw_qc_model(self._settings.model):
             raise RuntimeError(
-                "模型 openclaw_qc 必须使用 Qoder CN 路由，但当前仍在使用 DeepSeekClient。"
+                "模型 openclaw_qc 必须使用 Qoder CN 路由，但当前仍在使用 LLMClient。"
                 "请在「AI 模型」设置中重新保存，或重启应用后再分析。"
             )
 
@@ -773,7 +773,7 @@ class DeepSeekClient:
         )
 
         self._log.info(
-            "DeepSeekClient.stream_chat: model=%s thinking=%s reasoning_effort=%s "
+            "LLMClient.stream_chat: model=%s thinking=%s reasoning_effort=%s "
             "max_tokens=%s system_hoisted=%s msgs=%d",
             self._settings.model,
             _thinking_on,
@@ -790,7 +790,7 @@ class DeepSeekClient:
             "base_url": self._settings.base_url,
             "api_key": self._settings.api_key,
         }
-        _sensenova_fast_fail = is_sensenova_fallback_eligible(self._settings.base_url)
+        _sensenova_fast_fail = is_spare_lane_eligible(self._settings.base_url)
         if _sensenova_fast_fail:
             _openai_kwargs["max_retries"] = 0
         client = _OpenAI(**_openai_kwargs)
@@ -828,7 +828,7 @@ class DeepSeekClient:
                 except Exception as _exc:  # noqa: BLE001
                     # Rate-limit must bubble up so backoff can retry the same call
                     # (don't silently downgrade to no-stream_options).
-                    # SenseNova: backoff max_retries=0 below, so a 429 fails fast
+                    # 备用通道: backoff max_retries=0 below, so a 429 fails fast
                     # and the orchestrator can rotate free candidates.
                     if is_rate_limit_error(_exc):
                         raise
@@ -900,7 +900,7 @@ class DeepSeekClient:
             raise
         except Exception as exc:
             latency_ms = (time.monotonic() - t0) * 1000
-            self._log.error("DeepSeekClient stream error after %.0f ms: %s", latency_ms, exc)
+            self._log.error("LLMClient stream error after %.0f ms: %s", latency_ms, exc)
             raise
 
         latency_ms = (time.monotonic() - t0) * 1000
@@ -929,7 +929,7 @@ class DeepSeekClient:
         }
 
         self._log.info(
-            "DeepSeekClient.stream_chat done: latency=%.0f ms "
+            "LLMClient.stream_chat done: latency=%.0f ms "
             "reasoning_chars=%d content_chars=%d deepseek_thinking=%s effort=%s",
             latency_ms,
             len(reasoning_content),
@@ -955,8 +955,8 @@ class DeepSeekClient:
                 self._settings.model,
                 self._settings.base_url,
             )
-        from pa_agent.ai.glm_flash_lite import is_glm_flash
-        if _thinking_on and len(reasoning_content) < 80 and not is_glm_flash(self._settings):
+        from pa_agent.ai.lite_contract import is_lite_model
+        if _thinking_on and len(reasoning_content) < 80 and not is_lite_model(self._settings):
             self._log.warning(
                 "Thinking enabled but reasoning_content is very short (%d chars). "
                 "For KKAI/Claude use reasoning_effort (not DeepSeek extra_body); "

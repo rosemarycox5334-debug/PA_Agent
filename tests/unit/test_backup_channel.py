@@ -1,13 +1,13 @@
-"""glm-4-flash backup channel wiring (key comes from user settings)."""
+"""备用模型 backup channel wiring (key comes from user settings)."""
 from __future__ import annotations
 
 import json
 
 import pytest
 
-from pa_agent.ai.glm_backup import (
+from pa_agent.ai.backup_channel import (
     BACKUP_BASE_URL, BACKUP_MODEL, ensure_backup_fallback, backup_fallback_available,
-    is_sensenova_base,
+    is_spare_gateway_base,
 )
 from pa_agent.config.settings import AIProviderSettings, Settings
 
@@ -47,7 +47,7 @@ def test_not_added_for_other_providers(base_url):
     p = _provider(base_url=base_url, backup_glm_api_key="glm-key-123")
     assert ensure_backup_fallback(p) is False
     assert p.fallbacks == []
-    assert is_sensenova_base(base_url) is False
+    assert is_spare_gateway_base(base_url) is False
 
 
 def test_no_key_no_fallback():
@@ -75,7 +75,7 @@ def test_orchestrator_uses_glm_fallback_on_auth_failure(monkeypatch):
     from pa_agent.orchestrator.two_stage import TwoStageOrchestrator
     from pa_agent.util.threading import CancelToken
     from tests.integration.conftest import make_frame
-    from tests.unit.test_glm_flash_lite import payload, reply
+    from tests.unit.test_lite_contract import payload, reply
 
     settings = Settings()
     settings.provider = _provider(backup_glm_api_key="glm-key-123")

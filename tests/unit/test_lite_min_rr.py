@@ -8,7 +8,7 @@ from pa_agent.ai.decision_display import ensure_min_rr
 from pa_agent.ai.json_validator import JsonValidator, Ok
 from pa_agent.ai.stage2_normalizer import normalize_stage2
 from tests.integration.conftest import make_frame
-from tests.unit.test_glm_flash_lite import payload
+from tests.unit.test_lite_contract import payload
 
 
 def _plan(direction="做多", entry=4048.7, stop=4045.4, tp=4050.0, tp2=None):
@@ -66,7 +66,7 @@ def test_lite_validation_lifts_target_and_records_adjustment():
     p["decision"].update(order_type="限价单", order_direction="做多", entry_price=4048.7,
         stop_loss_price=4045.4, take_profit_price=4050.0, take_profit_price_2=None)
     before = copy.deepcopy(p["decision"])
-    result = JsonValidator().validate("stage2", json.dumps(p), glm_flash_lite=True,
+    result = JsonValidator().validate("stage2", json.dumps(p), lite_contract=True,
         kline_frame=make_frame())
     assert isinstance(result, Ok), result
     d = result.obj["decision"]

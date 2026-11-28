@@ -198,7 +198,7 @@ def _error_message(payload: Any) -> str:
 
 
 def normalize_base_url(url: str | None) -> str:
-    """Normalize an OpenAI-compatible base_url for exact SenseNova matching."""
+    """Normalize an OpenAI-compatible base_url for exact 备用通道 matching."""
     raw = (url or "").strip()
     if not raw:
         return ""
@@ -211,8 +211,8 @@ def normalize_base_url(url: str | None) -> str:
     return urlunsplit((scheme, netloc, path, "", ""))
 
 
-def is_sensenova_fallback_eligible(base_url: str | None) -> bool:
-    """True only when *base_url* normalizes to the SenseNova token gateway."""
+def is_spare_lane_eligible(base_url: str | None) -> bool:
+    """True only when *base_url* normalizes to the 备用通道 token gateway."""
     return normalize_base_url(base_url) == SENSENOVA_CANONICAL_BASE
 
 
@@ -239,7 +239,7 @@ def is_cancel_or_interrupt(exc: BaseException) -> bool:
     if isinstance(exc, (KeyboardInterrupt, SystemExit)):
         return True
     try:
-        from pa_agent.ai.deepseek_client import CancelledError
+        from pa_agent.ai.llm_client import CancelledError
 
         if isinstance(exc, CancelledError):
             return True
@@ -355,7 +355,7 @@ def fetch_free_models(
 ) -> list[str]:
     """Return the spare-lane free model ids (``isFree: true`` only)."""
     if cancel_token is not None and getattr(cancel_token, "is_set", lambda: False)():
-        from pa_agent.ai.deepseek_client import CancelledError
+        from pa_agent.ai.llm_client import CancelledError
 
         raise CancelledError("Request cancelled before free-model listing")
 
@@ -398,7 +398,7 @@ def build_candidates(
 ) -> list[FreeCandidate]:
     """按“实测优先 → 上游全部免费 → 自带免费档 → 静态后备”的顺序装配候选。"""
     if cancel_token is not None and getattr(cancel_token, "is_set", lambda: False)():
-        from pa_agent.ai.deepseek_client import CancelledError
+        from pa_agent.ai.llm_client import CancelledError
 
         raise CancelledError("Request cancelled before free candidate build")
 
@@ -539,7 +539,7 @@ def _to_ai_reply(
     candidate: FreeCandidate,
     latency_ms: float,
 ) -> Any:
-    from pa_agent.ai.deepseek_client import AIReply, AIUsage
+    from pa_agent.ai.llm_client import AIReply, AIUsage
 
     content, reasoning = _extract_message_text(payload)
     usage_raw = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
@@ -600,7 +600,7 @@ def call_free_candidate(
     failures raise ``RuntimeError`` with a concise message (no secrets).
     """
     if cancel_token is not None and getattr(cancel_token, "is_set", lambda: False)():
-        from pa_agent.ai.deepseek_client import CancelledError
+        from pa_agent.ai.llm_client import CancelledError
 
         raise CancelledError("Request cancelled before free-model call")
 
@@ -669,7 +669,7 @@ def call_free_candidate(
 
     latency_ms = (time.monotonic() - t0) * 1000
     if cancel_token is not None and getattr(cancel_token, "is_set", lambda: False)():
-        from pa_agent.ai.deepseek_client import CancelledError
+        from pa_agent.ai.llm_client import CancelledError
 
         raise CancelledError("Request cancelled after free-model call")
 
@@ -976,7 +976,7 @@ def run_free_stage_fallback(
             on_content_token(chunk)
 
     if cancel_token is not None and getattr(cancel_token, "is_set", lambda: False)():
-        from pa_agent.ai.deepseek_client import CancelledError
+        from pa_agent.ai.llm_client import CancelledError
 
         raise CancelledError("Request cancelled before free candidate loop")
 
@@ -999,7 +999,7 @@ def run_free_stage_fallback(
     for candidate in cand_list:
         for attempt_no in range(per_candidate):
             if cancel_token is not None and getattr(cancel_token, "is_set", lambda: False)():
-                from pa_agent.ai.deepseek_client import CancelledError
+                from pa_agent.ai.llm_client import CancelledError
 
                 raise CancelledError("Request cancelled before free candidate loop")
 

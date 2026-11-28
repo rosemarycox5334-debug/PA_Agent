@@ -102,7 +102,7 @@ def _extract_outer_json_object(text: str) -> str:
 
 
 # Matches a markdown fence + opening brace injected in the middle of a value.
-# GLM occasionally emits such a fence inside a string literal, splitting a word.
+# 备用 occasionally emits such a fence inside a string literal, splitting a word.
 _INTRUSIVE_FENCE_RE = re.compile(
     r'```(?:json)?\s*\n\s*{\s*\n',
     re.IGNORECASE,
@@ -600,7 +600,7 @@ class JsonValidator:
         previous_record: Any | None = None,
         structure_flip_cooldown_bars: int = 3,
         relaxed: bool = False,
-        glm_flash_lite: bool = False,
+        lite_contract: bool = False,
     ) -> Result:
         """Validate *raw_text* against the schema for *stage*.
 
@@ -728,8 +728,8 @@ class JsonValidator:
 
         # Only the exact routed contract may enable the one-target adapter.
         obj.pop("analysis_contract", None)
-        if glm_flash_lite:
-            from pa_agent.ai.glm_flash_lite import check_contract, model_fields
+        if lite_contract:
+            from pa_agent.ai.lite_contract import check_contract, model_fields
 
             if stage == "stage1":
                 # This stage was produced by local code, never by the model.
@@ -762,8 +762,8 @@ class JsonValidator:
         )
         norm_mode = getattr(self._validation, "normalization_mode", "strict")
 
-        if glm_flash_lite:
-            from pa_agent.ai.glm_flash_lite import add_local_tree
+        if lite_contract:
+            from pa_agent.ai.lite_contract import add_local_tree
 
             # Normalizer's price, trade-metrics and continuity guards have run.
             # The illustrative tree is rendering-only and added last.
@@ -805,7 +805,7 @@ class JsonValidator:
             return Ok(obj=add_local_tree(obj))
 
         # ── Relaxed mode (fallback providers) ────────────────────────────────
-        # Fallback models (e.g. GLM-4-flash) frequently fill free-text into
+        # Fallback models (e.g. 备用模型) frequently fill free-text into
         # enum fields such as decision_trace[].answer. Retrying cannot fix
         # that reliably, and the user only needs the GUI to render. Accept
         # whatever normalization produced as long as it is a dict.

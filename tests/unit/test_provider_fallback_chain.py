@@ -94,7 +94,7 @@ def test_settings_json_not_written(monkeypatch):
 
 def test_stream_chat_cancel_does_not_fallback():
     """User cancel must propagate, not trigger provider switch."""
-    from pa_agent.ai.deepseek_client import CancelledError
+    from pa_agent.ai.llm_client import CancelledError
     fb = _prov("m2", "https://b/v1", "sk-2")
     o = _orch(_prov("m1", "https://a/v1", "sk-1", [fb]))
     o._client.stream_chat.side_effect = CancelledError("user cancelled")

@@ -16,8 +16,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from pa_agent.ai.deepseek_client import CancelledError
-from pa_agent.ai.sensenova_fallback import FreeStageFailure, FreeStageSuccess
+from pa_agent.ai.llm_client import CancelledError
+from pa_agent.ai.spare_lane import FreeStageFailure, FreeStageSuccess
 from pa_agent.config.settings import AIProviderSettings, Settings
 from pa_agent.orchestrator.free_chat import FreeChatSession
 from pa_agent.records.schema import AnalysisRecord, RecordMeta
@@ -124,7 +124,7 @@ class TestFreePoolLayer:
             calls.append(kwargs)
             return _free_success(pool_reply)
 
-        import pa_agent.ai.sensenova_fallback as sf
+        import pa_agent.ai.spare_lane as sf
 
         monkeypatch.setattr(sf, "run_free_stage_fallback", fake_run)
 
@@ -159,7 +159,7 @@ class TestFreePoolLayer:
             client, _make_settings(fallbacks=[glm_provider])
         )
 
-        import pa_agent.ai.sensenova_fallback as sf
+        import pa_agent.ai.spare_lane as sf
 
         monkeypatch.setattr(
             sf,
@@ -175,7 +175,7 @@ class TestFreePoolLayer:
         assert client.update_provider.call_args[0][0] is glm_provider
 
     def test_non_sensenova_primary_skips_free_pool(self, monkeypatch):
-        """A non-SenseNova primary never touches the spare lane."""
+        """A non-备用通道 primary never touches the spare lane."""
         client = MagicMock()
         glm_provider = AIProviderSettings(
             model="glm-4-flash", base_url=GLM, api_key="glm-key", thinking=False
@@ -186,7 +186,7 @@ class TestFreePoolLayer:
             _make_settings(base_url="https://api.deepseek.com", fallbacks=[glm_provider]),
         )
 
-        import pa_agent.ai.sensenova_fallback as sf
+        import pa_agent.ai.spare_lane as sf
 
         called: list[int] = []
 
@@ -213,7 +213,7 @@ class TestBoundaries:
         client.stream_chat.side_effect = RuntimeError("primary exploded")
         session = _make_session(client, _make_settings())
 
-        import pa_agent.ai.sensenova_fallback as sf
+        import pa_agent.ai.spare_lane as sf
 
         monkeypatch.setattr(
             sf,
@@ -230,7 +230,7 @@ class TestBoundaries:
         client.stream_chat.side_effect = CancelledError("user cancelled")
         session = _make_session(client, _make_settings())
 
-        import pa_agent.ai.sensenova_fallback as sf
+        import pa_agent.ai.spare_lane as sf
 
         called: list[int] = []
 
@@ -249,7 +249,7 @@ class TestBoundaries:
         client.stream_chat.return_value = _make_reply("primary answer")
         session = _make_session(client, _make_settings())
 
-        import pa_agent.ai.sensenova_fallback as sf
+        import pa_agent.ai.spare_lane as sf
 
         called: list[int] = []
 

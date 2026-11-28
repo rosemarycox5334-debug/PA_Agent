@@ -479,7 +479,7 @@ class ConversationWidget(QWidget):
         total_tokens = total_input + total_output
 
         # Build cache-hit rate display
-        # DeepSeek KV Cache: cached tokens are billed at 10% of the normal input price.
+        # 上游 KV Cache: cached tokens are billed at 10% of the normal input price.
         cache_hit_pct = (total_cached / total_input * 100.0) if total_input > 0 else 0.0
         if total_cached > 0:
             cache_str = f" · 缓存命中 {total_cached:,} ({cache_hit_pct:.0f}%)"

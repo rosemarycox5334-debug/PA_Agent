@@ -1,4 +1,4 @@
-"""Small GLM-4-flash contract; all displayed paths are local illustrations.
+"""Small 备用模型 contract; all displayed paths are local illustrations.
 
 The illustration is added AFTER risk normalization and must never be fed back
 into the order checks as evidence that a market/entry condition passed.
@@ -14,8 +14,8 @@ from typing import Any
 NOTICE = "本地规则示意（非模型推理，非逐节点验证）"
 
 
-def is_glm_flash(provider: Any) -> bool:
-    # Exact model match: do not change GLM-4-flashx / GLM-5 / other routes.
+def is_lite_model(provider: Any) -> bool:
+    # Exact model match: do not change 备用模型x / 备用-5 / other routes.
     return str(getattr(provider, "model", "") or "").strip().lower() == "glm-4-flash"
 
 
@@ -152,7 +152,7 @@ def model_fields(obj: dict[str, Any]) -> dict[str, Any]:
     """Ignore even malformed model trees; they have no part in this contract."""
     out = {k: copy.deepcopy(obj[k]) for k in
            ("decision", "next_bar_prediction", "next_cycle_prediction", "lite_repaired") if k in obj}
-    out["analysis_contract"] = "glm_flash_lite"
+    out["analysis_contract"] = "lite_contract"
     decision = out.get("decision")
     model_original = copy.deepcopy(decision) if isinstance(decision, dict) else None
     if isinstance(decision, dict):

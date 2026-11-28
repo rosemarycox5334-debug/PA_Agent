@@ -233,7 +233,7 @@ class _AnalysisWorker(QThread):
             )
             decision = record.stage2_decision or {}
         except Exception as exc:  # noqa: BLE001
-            from pa_agent.ai.deepseek_client import CancelledError as _CancelledError
+            from pa_agent.ai.llm_client import CancelledError as _CancelledError
             if isinstance(exc, _CancelledError):
                 logger.info("Analysis worker cancelled: %s", exc)
                 decision = {}
@@ -4023,7 +4023,7 @@ class MainWindow(QMainWindow):
         if stage2_full.get("trace_source") == "local_rules":
             import copy
             from pa_agent.ai.decision_display import repair_legacy_display
-            from pa_agent.ai.glm_flash_lite import add_local_tree
+            from pa_agent.ai.lite_contract import add_local_tree
             stage2_full = copy.deepcopy(stage2_full)
             repair_legacy_display(stage2_full)
             if stage2_full.get("decision_adjustment"):

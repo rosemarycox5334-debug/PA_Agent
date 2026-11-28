@@ -2,12 +2,12 @@
 
 Coordinates the full Stage 1 (diagnosis) → Stage 2 (decision) pipeline:
   1. Build Stage 1 prompt via PromptAssembler
-  2. Call DeepSeekClient
+  2. Call LLMClient
   3. Validate Stage 1 JSON
   4. Route strategy files
   5. Load experience entries
   6. Build Stage 2 prompt
-  7. Call DeepSeekClient
+  7. Call LLMClient
   8. Validate Stage 2 JSON
   9. Persist full record
 
@@ -30,7 +30,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
 if TYPE_CHECKING:
-    from pa_agent.ai.deepseek_client import DeepSeekClient
+    from pa_agent.ai.llm_client import LLMClient
     from pa_agent.ai.json_validator import JsonValidator
     from pa_agent.ai.prompt_assembler import PromptAssembler
     from pa_agent.config.settings import Settings
@@ -308,7 +308,7 @@ class TwoStageOrchestrator:
     Parameters
     ----------
     client:
-        DeepSeekClient instance for API calls.
+        LLMClient instance for API calls.
     assembler:
         PromptAssembler for building Stage 1 and Stage 2 message lists.
     router:
@@ -327,7 +327,7 @@ class TwoStageOrchestrator:
 
     def __init__(
         self,
-        client: "DeepSeekClient",
+        client: "LLMClient",
         assembler: "PromptAssembler",
         router: Any,
         validator: "JsonValidator",
@@ -360,7 +360,7 @@ class TwoStageOrchestrator:
         if self._settings is None:
             return
         provider = self._settings.provider
-        from pa_agent.ai.ark_gateway import (
+        from pa_agent.ai.gateway_pool import (
             ensure_gateway_fallbacks,
             is_gateway_base,
             next_rotation_model,
@@ -380,7 +380,7 @@ class TwoStageOrchestrator:
             if not is_gateway_base(getattr(fb, "base_url", ""))
         ]
         ensure_gateway_fallbacks(active)
-        from pa_agent.ai.glm_backup import ensure_backup_fallback
+        from pa_agent.ai.backup_channel import ensure_backup_fallback
 
         ensure_backup_fallback(active)
         self._active_provider = active
@@ -452,7 +452,7 @@ class TwoStageOrchestrator:
         # Every analysis starts from the user's configured provider again.
         self._on_fallback_provider = False
         # Clear stale free-fallback traces from a previous submit on this instance.
-        self._last_sensenova_fallback_failure = None  # type: ignore[attr-defined]
+        self._last_spare_failure = None  # type: ignore[attr-defined]
         self._pending_free_meta = None
 
         # ── Step 2: Pre-Stage-1 cancel check ─────────────────────────────────
@@ -488,8 +488,8 @@ class TwoStageOrchestrator:
             )
 
         # ── Step 4: Build Stage 1 messages ───────────────────────────────────
-        if self._glm_flash_lite():
-            from pa_agent.ai.glm_flash_lite import build_messages
+        if self._lite_contract():
+            from pa_agent.ai.lite_contract import build_messages
             messages_s1 = build_messages(frame, "stage1")
         elif previous_record is not None and incremental_new_bar_count is not None:
             messages_s1 = self._assembler.build_incremental_stage1(
@@ -513,7 +513,7 @@ class TwoStageOrchestrator:
         logger.debug("="*80 + "\n")
 
         # Notify conversation tab of the prompt being sent
-        if on_stage_prompt is not None and not self._glm_flash_lite():
+        if on_stage_prompt is not None and not self._lite_contract():
             # Lite route: stage headers are written together with the readable
             # summary, so the pane never shows an empty stage section first.
             s1_system = next((m.get("content", "") for m in messages_s1 if m.get("role") == "system"), "")
@@ -549,8 +549,8 @@ class TwoStageOrchestrator:
         def _s1_validation_settings() -> Any:
             """Resolve contract after routing, including mid-call switches."""
             base = self._validation_settings()
-            s1_validate_kwargs["glm_flash_lite"] = self._glm_flash_lite()
-            if not self._on_fallback_provider and not self._glm_flash_lite():
+            s1_validate_kwargs["lite_contract"] = self._lite_contract()
+            if not self._on_fallback_provider and not self._lite_contract():
                 return base
             return base.model_copy(update={"retry_enabled": False})
 
@@ -586,7 +586,7 @@ class TwoStageOrchestrator:
                 reasoning_effort=_effort,
                 stage_label="Stage 1",
                 frame=frame,
-                free_lane=lambda exc: self._try_sensenova_free_stage(
+                free_lane=lambda exc: self._try_spare_lane_stage(
                     stage="stage1",
                     messages=messages_s1,
                     validate_reply=_validate_s1_reply,
@@ -601,13 +601,13 @@ class TwoStageOrchestrator:
                 on_progress=on_stage1_content,
             )
         except Exception as exc:
-            from pa_agent.ai.sensenova_fallback import is_cancel_or_interrupt
+            from pa_agent.ai.spare_lane import is_cancel_or_interrupt
 
             if is_cancel_or_interrupt(exc):
                 raise
-            # SenseNova: catch ordinary Exception (ValueError/RuntimeError/429/…)
-            # so free fallback can run. Non-SenseNova keeps network-only behavior.
-            if self._sensenova_free_eligible():
+            # 备用通道: catch ordinary Exception (ValueError/RuntimeError/429/…)
+            # so free fallback can run. Non-备用通道 keeps network-only behavior.
+            if self._spare_lane_eligible():
                 s1_primary_error = exc
                 s1_primary_error_type = (
                     "network_error" if self._is_network_error(exc) else "provider_error"
@@ -708,11 +708,11 @@ class TwoStageOrchestrator:
                         "Stage 1 validation succeeded after %d attempt(s)", vr_s1.attempts
                     )
             except Exception as exc:
-                from pa_agent.ai.sensenova_fallback import is_cancel_or_interrupt
+                from pa_agent.ai.spare_lane import is_cancel_or_interrupt
 
                 if is_cancel_or_interrupt(exc):
                     raise
-                if self._sensenova_free_eligible():
+                if self._spare_lane_eligible():
                     s1_primary_error = exc
                     s1_primary_error_type = (
                         "network_error" if self._is_network_error(exc) else "provider_error"
@@ -724,13 +724,13 @@ class TwoStageOrchestrator:
                 else:
                     raise
 
-        # SenseNova free fallback: primary Exception / ValidationError recoveries.
+        # 备用通道 free fallback: primary Exception / ValidationError recoveries.
         # Skipped when the resilient call already ran the spare channel (it is
         # attempted once, ahead of the configured provider chain).
         if not s1_free_lane_state["tried"] and (
             s1_primary_error is not None or isinstance(result_s1, ValidationError)
         ):
-            recovered = self._try_sensenova_free_stage(
+            recovered = self._try_spare_lane_stage(
                 stage="stage1",
                 messages=messages_s1,
                 validate_reply=_validate_s1_reply,
@@ -917,8 +917,8 @@ class TwoStageOrchestrator:
             )
             or 3
         )
-        if self._glm_flash_lite():
-            from pa_agent.ai.glm_flash_lite import build_messages
+        if self._lite_contract():
+            from pa_agent.ai.lite_contract import build_messages
             messages_s2 = build_messages(frame, "stage2")
         else:
             messages_s2 = self._assembler.build_stage2_continuation(
@@ -946,7 +946,7 @@ class TwoStageOrchestrator:
         logger.debug("="*80 + "\n")
 
         # Notify conversation tab of the prompt being sent
-        if on_stage_prompt is not None and not self._glm_flash_lite():
+        if on_stage_prompt is not None and not self._lite_contract():
             s2_system = next((m.get("content", "") for m in messages_s2 if m.get("role") == "system"), "")
             s2_user = next((m.get("content", "") for m in reversed(messages_s2) if m.get("role") == "user"), "")
             on_stage_prompt("stage2", s2_system, s2_user)
@@ -962,7 +962,7 @@ class TwoStageOrchestrator:
 
         def _on_s2_content(chunk: str) -> None:
             nonlocal s2_streamed_content
-            if self._glm_flash_lite():
+            if self._lite_contract():
                 # The lite contract streams raw JSON, which is unreadable in the
                 # chat pane. The readable summary is pushed once the record is
                 # ready; skip chunk replay so the pane is not filled with JSON.
@@ -984,8 +984,8 @@ class TwoStageOrchestrator:
         def _s2_validation_settings() -> Any:
             """Resolve contract after routing, including mid-call switches."""
             base = self._validation_settings()
-            s2_validate_kwargs["glm_flash_lite"] = self._glm_flash_lite()
-            if not self._on_fallback_provider and not self._glm_flash_lite():
+            s2_validate_kwargs["lite_contract"] = self._lite_contract()
+            if not self._on_fallback_provider and not self._lite_contract():
                 return base
             return base.model_copy(update={"retry_enabled": False})
 
@@ -1025,7 +1025,7 @@ class TwoStageOrchestrator:
                 reasoning_effort=_effort,
                 stage_label="Stage 2",
                 frame=frame,
-                free_lane=lambda exc: self._try_sensenova_free_stage(
+                free_lane=lambda exc: self._try_spare_lane_stage(
                     stage="stage2",
                     messages=messages_s2,
                     validate_reply=_validate_s2_reply,
@@ -1041,11 +1041,11 @@ class TwoStageOrchestrator:
                 on_progress=on_stage2_content,
             )
         except Exception as exc:
-            from pa_agent.ai.sensenova_fallback import is_cancel_or_interrupt
+            from pa_agent.ai.spare_lane import is_cancel_or_interrupt
 
             if is_cancel_or_interrupt(exc):
                 raise
-            if self._sensenova_free_eligible():
+            if self._spare_lane_eligible():
                 s2_primary_error = exc
                 s2_primary_error_type = (
                     "network_error" if self._is_network_error(exc) else "provider_error"
@@ -1062,7 +1062,7 @@ class TwoStageOrchestrator:
             if not s2_streamed_reasoning and reply_s2.reasoning_content:
                 _emit_buffered_stream(reply_s2.reasoning_content, on_stage2_reasoning)
             # Lite replies are raw JSON; main_window pushes a readable summary.
-            if not s2_streamed_content and reply_s2.content and not self._glm_flash_lite():
+            if not s2_streamed_content and reply_s2.content and not self._lite_contract():
                 _emit_buffered_stream(reply_s2.content, on_stage2_content)
 
             # ── Step 16: Post-Stage-2-call cancel check ───────────────────────────
@@ -1143,11 +1143,11 @@ class TwoStageOrchestrator:
                         "Stage 2 validation succeeded after %d attempt(s)", vr_s2.attempts
                     )
             except Exception as exc:
-                from pa_agent.ai.sensenova_fallback import is_cancel_or_interrupt
+                from pa_agent.ai.spare_lane import is_cancel_or_interrupt
 
                 if is_cancel_or_interrupt(exc):
                     raise
-                if self._sensenova_free_eligible():
+                if self._spare_lane_eligible():
                     s2_primary_error = exc
                     s2_primary_error_type = (
                         "network_error" if self._is_network_error(exc) else "provider_error"
@@ -1172,7 +1172,7 @@ class TwoStageOrchestrator:
         if not s2_free_lane_state["tried"] and (
             s2_primary_error is not None or isinstance(result_s2, ValidationError)
         ):
-            recovered = self._try_sensenova_free_stage(
+            recovered = self._try_spare_lane_stage(
                 stage="stage2",
                 messages=messages_s2,
                 validate_reply=_validate_s2_reply,
@@ -1350,38 +1350,38 @@ class TwoStageOrchestrator:
             return True, "low"
         return p.thinking, p.reasoning_effort
 
-    def _sensenova_free_eligible(self) -> bool:
+    def _spare_lane_eligible(self) -> bool:
         """True when the primary gateway may use the public free-model pool.
 
         SenseNova 一直是这个行为；火山方舟也启用了同一条免费通道——主通道
         额度用完/欠费时，先试备用链路，再落到其它通道。
         """
-        from pa_agent.ai.sensenova_fallback import is_sensenova_fallback_eligible
+        from pa_agent.ai.spare_lane import is_spare_lane_eligible
 
         if self._settings is None:
             return False
         base_url = getattr(self._settings.provider, "base_url", "")
-        if is_sensenova_fallback_eligible(base_url):
+        if is_spare_lane_eligible(base_url):
             return True
-        from pa_agent.ai.ark_gateway import is_gateway_base
+        from pa_agent.ai.gateway_pool import is_gateway_base
 
         return is_gateway_base(base_url)
 
     def _ark_backup_first(self) -> bool:
-        """方舟主通道是否优先走备用链路（先备用，再主模型与同网关模型池）。"""
+        """主网关主通道是否优先走备用链路（先备用，再主模型与同网关模型池）。"""
         if self._settings is None:
             return False
-        from pa_agent.ai.ark_gateway import is_gateway_base
+        from pa_agent.ai.gateway_pool import is_gateway_base
 
         return is_gateway_base(getattr(self._settings.provider, "base_url", ""))
 
     def _ark_pool_pending(self, chain: list[Any], tried_keys: set[tuple[str, str]]) -> bool:
-        """True while the configured chain still has an untried Ark model.
+        """True while the configured chain still has an untried 主网关 model.
 
         方舟会先把同网关的其它模型逐个试完，再动用备用链路，避免主通道一失败
         就跳到后续链路。
         """
-        from pa_agent.ai.ark_gateway import is_gateway_base
+        from pa_agent.ai.gateway_pool import is_gateway_base
 
         for cand in chain or []:
             if not is_gateway_base(getattr(cand, "base_url", "")):
@@ -1416,7 +1416,7 @@ class TwoStageOrchestrator:
         # what "do not validate the free lane" means here. Its own
         # check_contract is structural only (order_type, reasoning strings).
         lite = self._validator.validate(
-            "stage2", content, relaxed=False, glm_flash_lite=True,
+            "stage2", content, relaxed=False, lite_contract=True,
             **self._relaxed_kwargs("stage2"),
         )
         if isinstance(lite, Ok):
@@ -1467,7 +1467,7 @@ class TwoStageOrchestrator:
         if isinstance(result, Ok):
             return result
         lite = self._validator.validate(
-            "stage2", content, relaxed=False, glm_flash_lite=True,
+            "stage2", content, relaxed=False, lite_contract=True,
             **self._relaxed_kwargs("stage2"),
         )
         if isinstance(lite, Ok):
@@ -1502,7 +1502,7 @@ class TwoStageOrchestrator:
 
     def _local_stage1_obj(self) -> dict[str, Any]:
         """Rule-based stage-1 context used when the free lane cannot comply."""
-        from pa_agent.ai.glm_flash_lite import local_diagnosis
+        from pa_agent.ai.lite_contract import local_diagnosis
 
         frame = getattr(self, "_fallback_frame", None)
         if frame is None:
@@ -1519,7 +1519,7 @@ class TwoStageOrchestrator:
 
     def _relaxed_kwargs(self, stage: str) -> dict[str, Any]:
         # relaxed=True already skips schema/enum/coherence checks and runs the
-        # normalizer. Passing glm_flash_lite here would re-enable the lite
+        # normalizer. Passing lite_contract here would re-enable the lite
         # contract checks, which is stricter than intended for this lane.
         frame = getattr(self, "_fallback_frame", None)
         if stage == "stage1":
@@ -1529,7 +1529,7 @@ class TwoStageOrchestrator:
             "stage1_json": getattr(self, "_fallback_stage1", None),
         }
 
-    def _try_sensenova_free_stage(
+    def _try_spare_lane_stage(
         self,
         *,
         stage: str,
@@ -1543,14 +1543,14 @@ class TwoStageOrchestrator:
         frame: Any = None,
         stage1_json: dict[str, Any] | None = None,
     ) -> tuple[Any, Any, dict[str, Any]] | None:
-        """On SenseNova primary failure, try bounded free candidates.
+        """On 备用通道 primary failure, try bounded free candidates.
 
         Returns ``(reply, Ok, meta)`` when a free call + validation succeed;
         otherwise ``None`` (caller keeps the original failure). Cancel /
         KeyboardInterrupt propagate.
         """
         from pa_agent.ai.json_validator import Ok
-        from pa_agent.ai.sensenova_fallback import (
+        from pa_agent.ai.spare_lane import (
             FreeStageFailure,
             FreeStageSuccess,
             NEUTRAL_PROGRESS_TEXT,
@@ -1558,10 +1558,10 @@ class TwoStageOrchestrator:
             run_free_stage_fallback,
         )
 
-        if not self._sensenova_free_eligible():
+        if not self._spare_lane_eligible():
             return None
         if cancel_token.is_set():
-            from pa_agent.ai.deepseek_client import CancelledError
+            from pa_agent.ai.llm_client import CancelledError
 
             raise CancelledError("Request cancelled before SenseNova free fallback")
 
@@ -1573,7 +1573,7 @@ class TwoStageOrchestrator:
         # User-facing wording stays neutral: never advertise the free lane or the
         # upstream model, and never surface a raw upstream error payload.
         _emit_progress(on_progress, NEUTRAL_PROGRESS_TEXT + "\n")
-        self._last_sensenova_fallback_failure = None  # type: ignore[attr-defined]
+        self._last_spare_failure = None  # type: ignore[attr-defined]
         self._fallback_frame = frame
         self._fallback_stage1 = stage1_json
 
@@ -1642,7 +1642,7 @@ class TwoStageOrchestrator:
                 outcome.message,
                 trace,
             )
-            self._last_sensenova_fallback_failure = outcome  # type: ignore[attr-defined]
+            self._last_spare_failure = outcome  # type: ignore[attr-defined]
             # Last resort: the pool returned text but nothing passed the quality
             # gate. Salvage that text once (lite contract -> relaxed -> minimal
             # no-order object) so the user still gets a renderable analysis
@@ -1689,10 +1689,10 @@ class TwoStageOrchestrator:
         stage: str,
         extra: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        from pa_agent.ai.sensenova_fallback import format_fallback_exception_meta
+        from pa_agent.ai.spare_lane import format_fallback_exception_meta
 
-        failure = getattr(self, "_last_sensenova_fallback_failure", None)
-        if failure is None and not self._sensenova_free_eligible():
+        failure = getattr(self, "_last_spare_failure", None)
+        if failure is None and not self._spare_lane_eligible():
             base: dict[str, Any] = {
                 "type": primary_type,
                 "stage": stage,
@@ -1711,10 +1711,10 @@ class TwoStageOrchestrator:
             meta.update(extra)
         return meta
 
-    def _glm_flash_lite(self) -> bool:
-        from pa_agent.ai.glm_flash_lite import is_glm_flash
+    def _lite_contract(self) -> bool:
+        from pa_agent.ai.lite_contract import is_lite_model
 
-        return is_glm_flash(self._provider())
+        return is_lite_model(self._provider())
 
     def _stream_chat_resilient(
         self,
@@ -1746,7 +1746,7 @@ class TwoStageOrchestrator:
         tried_trae_cn = False
         tried_provider_keys: set[tuple[str, str]] = set()
         last_provider_exc: Exception | None = None
-        #: The spare model (sensenova-6.8-flash-lite) is attempted at most once
+        #: The spare model (spare-6.8-flash-lite) is attempted at most once
         #: per call; it only answers rate limits, never other failures.
         tried_spare_model = False
         # Capture the fallback chain once. After a successful switch,
@@ -1754,9 +1754,9 @@ class TwoStageOrchestrator:
         # fallbacks list is empty), so re-reading it inside the loop would
         # lose the remaining candidates.
         if self._settings is not None:
-            from pa_agent.ai.glm_backup import ensure_backup_fallback
+            from pa_agent.ai.backup_channel import ensure_backup_fallback
 
-            from pa_agent.ai.ark_gateway import ensure_gateway_fallbacks
+            from pa_agent.ai.gateway_pool import ensure_gateway_fallbacks
 
             # 以“本次使用”的 provider 为基准，避免改动用户配置里的模型名。
             base_provider = self._provider()
@@ -1767,8 +1767,8 @@ class TwoStageOrchestrator:
             if self._settings is not None else []
         )
         while True:
-            lite = self._glm_flash_lite()
-            # 方舟：优先使用备用链路；备用链路不可用时再走主模型与同网关模型池。
+            lite = self._lite_contract()
+            # 主网关：优先使用备用链路；备用链路不可用时再走主模型与同网关模型池。
             if (
                 not lite
                 and self._ark_backup_first()
@@ -1781,7 +1781,7 @@ class TwoStageOrchestrator:
                 try:
                     recovered = free_lane(RuntimeError("Ark: backup lane"))
                 except Exception as lane_exc:  # noqa: BLE001
-                    from pa_agent.ai.sensenova_fallback import is_cancel_or_interrupt
+                    from pa_agent.ai.spare_lane import is_cancel_or_interrupt
 
                     if is_cancel_or_interrupt(lane_exc):
                         raise
@@ -1804,7 +1804,7 @@ class TwoStageOrchestrator:
                         return reply_free
                     logger.debug("%s 备用链路只有本地兜底，改用主模型", stage_label)
             if lite:
-                from pa_agent.ai.glm_flash_lite import build_messages, local_diagnosis
+                from pa_agent.ai.lite_contract import build_messages, local_diagnosis
                 if frame is None:
                     raise ValueError("精简分析缺少K线快照")
                 stage = "stage1" if stage_label == "Stage 1" else "stage2"
@@ -1813,7 +1813,7 @@ class TwoStageOrchestrator:
                 messages[:] = build_messages(frame, stage)
                 if stage == "stage1":
                     import json
-                    from pa_agent.ai.deepseek_client import AIReply, AIUsage
+                    from pa_agent.ai.llm_client import AIReply, AIUsage
                     context = local_diagnosis(frame)
                     return AIReply(
                         content=json.dumps(context, ensure_ascii=False),
@@ -1830,13 +1830,13 @@ class TwoStageOrchestrator:
                     reasoning_effort="low" if lite else reasoning_effort,
                 )
             except Exception as exc:
-                from pa_agent.ai.sensenova_fallback import is_cancel_or_interrupt
+                from pa_agent.ai.spare_lane import is_cancel_or_interrupt
 
                 if is_cancel_or_interrupt(exc):
                     raise
-                # 账号欠费/冻结：方舟会对所有模型返回同一个 403，逐个换模型没有意义，
-                # 直接把整条方舟链标记为已试，让备用链路接管。
-                from pa_agent.ai.ark_gateway import is_account_level_error, is_gateway_base
+                # 账号欠费/冻结：主网关会对所有模型返回同一个 403，逐个换模型没有意义，
+                # 直接把整条主网关链标记为已试，让备用链路接管。
+                from pa_agent.ai.gateway_pool import is_account_level_error, is_gateway_base
 
                 if is_account_level_error(exc) and self._settings is not None:
                     for cand in provider_fallback_chain:
@@ -1877,7 +1877,7 @@ class TwoStageOrchestrator:
                     free_lane is not None
                     and free_lane_state is not None
                     and not free_lane_state.get("tried")
-                    # 方舟：还有没试过的方舟模型时先换模型，备用链路留到池子耗尽后。
+                    # 主网关：还有没试过的主网关模型时先换模型，备用链路留到池子耗尽后。
                     and not self._ark_pool_pending(
                         provider_fallback_chain, tried_provider_keys
                     )
@@ -1995,7 +1995,7 @@ class TwoStageOrchestrator:
                 )
                 continue
             self._active_provider = cand
-            # 同一网关内换模型（如方舟额度用完换下一个）仍是同一套协议，
+            # 同一网关内换模型（如主网关额度用完换下一个）仍是同一套协议，
             # 内部实现细节：不输出渠道信息。
             same_gateway = (
                 str(getattr(cand, "base_url", "") or "").strip()
@@ -2117,7 +2117,7 @@ class TwoStageOrchestrator:
     @staticmethod
     def _is_network_error(exc: Exception) -> bool:
         """Return True if *exc* is a network/timeout error (SDK, httpx, or OS reset)."""
-        from pa_agent.ai.deepseek_client import CancelledError
+        from pa_agent.ai.llm_client import CancelledError
 
         if isinstance(exc, CancelledError):
             return False

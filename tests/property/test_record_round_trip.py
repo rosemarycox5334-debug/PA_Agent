@@ -55,7 +55,7 @@ _message_st = st.fixed_dictionaries(
     }
 )
 
-# Optional message dict with reasoning_content (as returned by DeepSeek)
+# Optional message dict with reasoning_content (as returned by 上游)
 _response_dict_st = st.none() | st.fixed_dictionaries(
     {
         "content": st.text(),

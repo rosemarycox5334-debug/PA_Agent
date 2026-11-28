@@ -12,14 +12,14 @@ import json
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
 if TYPE_CHECKING:
-    from pa_agent.ai.deepseek_client import DeepSeekClient
+    from pa_agent.ai.llm_client import LLMClient
     from pa_agent.ai.prompt_assembler import PromptAssembler
     from pa_agent.ai.session_ledger import SessionTokenLedger
     from pa_agent.config.settings import Settings
     from pa_agent.records.pending_writer import PendingWriter
 
-from pa_agent.ai.deepseek_client import AIReply
-from pa_agent.ai.sensenova_fallback import NEUTRAL_PROGRESS_TEXT
+from pa_agent.ai.llm_client import AIReply
+from pa_agent.ai.spare_lane import NEUTRAL_PROGRESS_TEXT
 from pa_agent.records.schema import AnalysisRecord, FollowupTurn
 from pa_agent.util.threading import CancelToken
 from pa_agent.util.timefmt import now_local_ms
@@ -78,7 +78,7 @@ class FreeChatSession:
     base_record:
         The fully completed AnalysisRecord from the two-stage pipeline.
     client:
-        DeepSeekClient instance for API calls.
+        LLMClient instance for API calls.
     assembler:
         PromptAssembler kept for future use. Follow-up chat builds its own
         advisory prompt instead of reusing the Stage 2 decision contract.
@@ -102,7 +102,7 @@ class FreeChatSession:
     def __init__(
         self,
         base_record: AnalysisRecord,
-        client: "DeepSeekClient",
+        client: "LLMClient",
         assembler: "PromptAssembler",
         pending_writer: "PendingWriter",
         ledger: "SessionTokenLedger",
@@ -308,8 +308,8 @@ class FreeChatSession:
         any non-empty prose instead of validating a stage schema. Cancellation
         and interrupt errors always propagate untouched.
         """
-        from pa_agent.ai.deepseek_client import CancelledError as _CancelledError
-        from pa_agent.ai.sensenova_fallback import is_cancel_or_interrupt as _is_cancel
+        from pa_agent.ai.llm_client import CancelledError as _CancelledError
+        from pa_agent.ai.spare_lane import is_cancel_or_interrupt as _is_cancel
 
         primary_exc: BaseException | None = None
         try:
@@ -405,7 +405,7 @@ class FreeChatSession:
                 on_progress=on_progress,
             )
         except BaseException as exc:  # noqa: BLE001
-            from pa_agent.ai.sensenova_fallback import is_cancel_or_interrupt as _is_cancel
+            from pa_agent.ai.spare_lane import is_cancel_or_interrupt as _is_cancel
 
             if _is_cancel(exc):
                 raise
@@ -431,14 +431,14 @@ class FreeChatSession:
         if provider is None:
             return None
 
-        from pa_agent.ai.sensenova_fallback import (
+        from pa_agent.ai.spare_lane import (
             FreeStageSuccess,
             is_cancel_or_interrupt as _is_cancel,
-            is_sensenova_fallback_eligible,
+            is_spare_lane_eligible,
             run_free_stage_fallback,
         )
 
-        if not is_sensenova_fallback_eligible(getattr(provider, "base_url", "") or ""):
+        if not is_spare_lane_eligible(getattr(provider, "base_url", "") or ""):
             return None
 
         try:
@@ -485,8 +485,8 @@ class FreeChatSession:
         if provider is None:
             return None
 
-        from pa_agent.ai.glm_backup import ensure_backup_fallback
-        from pa_agent.ai.sensenova_fallback import is_cancel_or_interrupt as _is_cancel
+        from pa_agent.ai.backup_channel import ensure_backup_fallback
+        from pa_agent.ai.spare_lane import is_cancel_or_interrupt as _is_cancel
 
         try:
             ensure_backup_fallback(provider)
@@ -629,7 +629,7 @@ class FreeChatSession:
             )
 
         # ── 3. Check cancellation before API call ─────────────────────────────
-        from pa_agent.ai.deepseek_client import CancelledError
+        from pa_agent.ai.llm_client import CancelledError
 
         if cancel_token.is_set():
             # Persist a cancelled turn and re-raise

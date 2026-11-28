@@ -80,7 +80,7 @@ def reconcile_lite_decision(out: dict[str, Any], original: dict[str, Any], *, fr
     final = out.get("decision") or {}
     # The lite contract renders the model's plan without RR / trader-equation
     # gating (explicit user decision); only price finiteness and long/short
-    # geometry are enforced earlier, in glm_flash_lite.plan_problem.
+    # geometry are enforced earlier, in lite_contract.plan_problem.
     if ensure_min_rr(final):
         out["decision_adjustment_tp"] = {
             "min_rr": 1.0,

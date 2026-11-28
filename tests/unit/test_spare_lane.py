@@ -1,4 +1,4 @@
-"""Unit / orchestrator-wiring tests for SenseNova-only free-model fallback."""
+"""Unit / orchestrator-wiring tests for 备用通道-only free-model fallback."""
 from __future__ import annotations
 
 import json
@@ -9,14 +9,14 @@ import openai
 import pytest
 
 from pa_agent.ai.json_validator import Ok
-from pa_agent.ai.sensenova_fallback import (
+from pa_agent.ai.spare_lane import (
     _LANE_BASE,
     FreeCandidate,
     FreeStageFailure,
     FreeStageSuccess,
     build_candidates,
     call_free_candidate,
-    is_sensenova_fallback_eligible,
+    is_spare_lane_eligible,
     mark_cooldown,
     normalize_base_url,
     reset_fallback_state_for_tests,
@@ -128,9 +128,9 @@ def test_normalize_base_url_sensenova_variants() -> None:
     assert normalize_base_url("HTTPS://TOKEN.SENSENOVA.CN/v1/") == (
         "https://token.sensenova.cn/v1"
     )
-    assert is_sensenova_fallback_eligible("https://token.sensenova.cn/v1/")
-    assert not is_sensenova_fallback_eligible("https://api.deepseek.com")
-    assert not is_sensenova_fallback_eligible("https://token.sensenova.cn/v1/extra")
+    assert is_spare_lane_eligible("https://token.sensenova.cn/v1/")
+    assert not is_spare_lane_eligible("https://api.deepseek.com")
+    assert not is_spare_lane_eligible("https://token.sensenova.cn/v1/extra")
 
 
 def test_submit_primary_success_does_not_call_free_fallback() -> None:
@@ -142,7 +142,7 @@ def test_submit_primary_success_does_not_call_free_fallback() -> None:
     ]
     orch = _orchestrator(settings, client)
     with patch(
-        "pa_agent.ai.sensenova_fallback.run_free_stage_fallback"
+        "pa_agent.ai.spare_lane.run_free_stage_fallback"
     ) as run_fb:
         record = orch.submit(make_frame(), CancelToken(), lambda _e: None)
     run_fb.assert_not_called()
@@ -160,7 +160,7 @@ def test_submit_non_sensenova_url_does_not_call_free_fallback() -> None:
     )
     orch = _orchestrator(settings, client)
     with patch(
-        "pa_agent.ai.sensenova_fallback.run_free_stage_fallback"
+        "pa_agent.ai.spare_lane.run_free_stage_fallback"
     ) as run_fb:
         record = orch.submit(make_frame(), CancelToken(), lambda _e: None)
     run_fb.assert_not_called()
@@ -181,7 +181,7 @@ def test_submit_stage1_network_error_recovers_via_free_and_validator() -> None:
     orch._validator.validate = validate_spy  # type: ignore[method-assign]
 
     with patch(
-        "pa_agent.ai.sensenova_fallback.build_candidates",
+        "pa_agent.ai.spare_lane.build_candidates",
         return_value=[
             FreeCandidate(
                 "lane",
@@ -190,7 +190,7 @@ def test_submit_stage1_network_error_recovers_via_free_and_validator() -> None:
             )
         ],
     ), patch(
-        "pa_agent.ai.sensenova_fallback._default_http_post",
+        "pa_agent.ai.spare_lane._default_http_post",
         side_effect=_http_post_stage(VALID_STAGE1),
     ):
         record = orch.submit(make_frame(), CancelToken(), lambda _e: None)
@@ -214,12 +214,12 @@ def test_submit_stage1_value_error_recovers_via_free() -> None:
     ]
     orch = _orchestrator(settings, client)
     with patch(
-        "pa_agent.ai.sensenova_fallback.build_candidates",
+        "pa_agent.ai.spare_lane.build_candidates",
         return_value=[
             FreeCandidate("lane", "model-a", _LANE_BASE)
         ],
     ), patch(
-        "pa_agent.ai.sensenova_fallback._default_http_post",
+        "pa_agent.ai.spare_lane._default_http_post",
         side_effect=_http_post_stage(VALID_STAGE1),
     ):
         record = orch.submit(make_frame(), CancelToken(), lambda _e: None)
@@ -237,7 +237,7 @@ def test_submit_stage1_illegal_json_recovers_via_free() -> None:
     orch = _orchestrator(settings, client)
     orch._settings.validation.retry_enabled = False  # type: ignore[union-attr]
     with patch(
-        "pa_agent.ai.sensenova_fallback.build_candidates",
+        "pa_agent.ai.spare_lane.build_candidates",
         return_value=[
             FreeCandidate(
                 "lane",
@@ -246,7 +246,7 @@ def test_submit_stage1_illegal_json_recovers_via_free() -> None:
             )
         ],
     ), patch(
-        "pa_agent.ai.sensenova_fallback._default_http_post",
+        "pa_agent.ai.spare_lane._default_http_post",
         side_effect=_http_post_stage(VALID_STAGE1),
     ):
         record = orch.submit(make_frame(), CancelToken(), lambda _e: None)
@@ -272,12 +272,12 @@ def test_submit_stage1_validate_retry_exception_recovers_via_free() -> None:
     orch._settings.validation.retry_enabled = True  # type: ignore[union-attr]
     orch._settings.validation.retry_max = 2  # type: ignore[union-attr]
     with patch(
-        "pa_agent.ai.sensenova_fallback.build_candidates",
+        "pa_agent.ai.spare_lane.build_candidates",
         return_value=[
             FreeCandidate("lane", "model-a", _LANE_BASE)
         ],
     ), patch(
-        "pa_agent.ai.sensenova_fallback._default_http_post",
+        "pa_agent.ai.spare_lane._default_http_post",
         side_effect=_http_post_stage(VALID_STAGE1),
     ):
         record = orch.submit(make_frame(), CancelToken(), lambda _e: None)
@@ -298,14 +298,14 @@ def test_submit_stage2_network_and_value_error_and_json_and_retry() -> None:
         client.stream_chat.side_effect = [make_reply(VALID_STAGE1), exc]
         orch = _orchestrator(settings, client)
         with patch(
-            "pa_agent.ai.sensenova_fallback.build_candidates",
+            "pa_agent.ai.spare_lane.build_candidates",
             return_value=[
                 FreeCandidate(
                     "lane", "model-a", _LANE_BASE
                 )
             ],
         ), patch(
-            "pa_agent.ai.sensenova_fallback._default_http_post",
+            "pa_agent.ai.spare_lane._default_http_post",
             side_effect=_http_post_stage(VALID_STAGE2),
         ):
             record = orch.submit(make_frame(), CancelToken(), lambda _e: None)
@@ -323,12 +323,12 @@ def test_submit_stage2_network_and_value_error_and_json_and_retry() -> None:
     orch = _orchestrator(settings, client)
     orch._settings.validation.retry_enabled = False  # type: ignore[union-attr]
     with patch(
-        "pa_agent.ai.sensenova_fallback.build_candidates",
+        "pa_agent.ai.spare_lane.build_candidates",
         return_value=[
             FreeCandidate("lane", "model-a", _LANE_BASE)
         ],
     ), patch(
-        "pa_agent.ai.sensenova_fallback._default_http_post",
+        "pa_agent.ai.spare_lane._default_http_post",
         side_effect=_http_post_stage(VALID_STAGE2),
     ):
         record = orch.submit(make_frame(), CancelToken(), lambda _e: None)
@@ -350,12 +350,12 @@ def test_submit_stage2_network_and_value_error_and_json_and_retry() -> None:
     orch._settings.validation.retry_enabled = True  # type: ignore[union-attr]
     orch._settings.validation.retry_max = 2  # type: ignore[union-attr]
     with patch(
-        "pa_agent.ai.sensenova_fallback.build_candidates",
+        "pa_agent.ai.spare_lane.build_candidates",
         return_value=[
             FreeCandidate("lane", "model-a", _LANE_BASE)
         ],
     ), patch(
-        "pa_agent.ai.sensenova_fallback._default_http_post",
+        "pa_agent.ai.spare_lane._default_http_post",
         side_effect=_http_post_stage(VALID_STAGE2),
     ):
         record = orch.submit(make_frame(), CancelToken(), lambda _e: None)
@@ -364,7 +364,7 @@ def test_submit_stage2_network_and_value_error_and_json_and_retry() -> None:
 
 
 def test_submit_cancel_not_swallowed() -> None:
-    from pa_agent.ai.deepseek_client import CancelledError
+    from pa_agent.ai.llm_client import CancelledError
 
     settings = _sensenova_settings()
     client = MagicMock()
@@ -381,7 +381,7 @@ def test_submit_cancel_not_swallowed() -> None:
         ]
 
     with patch(
-        "pa_agent.ai.sensenova_fallback.build_candidates",
+        "pa_agent.ai.spare_lane.build_candidates",
         side_effect=_build,
     ):
         with pytest.raises(CancelledError):
@@ -401,13 +401,13 @@ def test_submit_all_free_candidates_fail_closed_with_trace() -> None:
         return 503, {"error": {"message": "down"}}
 
     with patch(
-        "pa_agent.ai.sensenova_fallback.build_candidates",
+        "pa_agent.ai.spare_lane.build_candidates",
         return_value=[
             FreeCandidate("lane", "a", _LANE_BASE),
             FreeCandidate("lane", "b", _LANE_BASE),
         ],
     ), patch(
-        "pa_agent.ai.sensenova_fallback._default_http_post",
+        "pa_agent.ai.spare_lane._default_http_post",
         side_effect=_post,
     ):
         record = orch.submit(make_frame(), CancelToken(), lambda _e: None)
@@ -429,12 +429,12 @@ def test_submit_clears_stale_fallback_failure_across_runs() -> None:
         request=MagicMock(), message="primary"
     )
     orch = _orchestrator(settings, client)
-    orch._last_sensenova_fallback_failure = FreeStageFailure(  # type: ignore[attr-defined]
+    orch._last_spare_failure = FreeStageFailure(  # type: ignore[attr-defined]
         attempts=[],
         message="stale-from-previous-submit",
     )
     with patch(
-        "pa_agent.ai.sensenova_fallback.build_candidates",
+        "pa_agent.ai.spare_lane.build_candidates",
         return_value=[],
     ):
         record = orch.submit(make_frame(), CancelToken(), lambda _e: None)
@@ -459,7 +459,7 @@ def test_network_error_types_are_ordinary() -> None:
         openai.APIConnectionError(request=MagicMock(), message="Connection error.")
     )
     assert orch._is_network_error(TimeoutError("timed out"))
-    from pa_agent.ai.deepseek_client import CancelledError
+    from pa_agent.ai.llm_client import CancelledError
 
     assert not orch._is_network_error(CancelledError("stop"))
 
@@ -485,7 +485,7 @@ def test_build_candidates_filters_cooldown_before_cap() -> None:
     for mid in ("cool-1", "cool-2", "cool-3", "cool-4", "cool-5", "cool-6"):
         mark_cooldown(FreeCandidate("lane", mid, _LANE_BASE))
 
-    from pa_agent.ai.sensenova_fallback import _PREFERRED_ROUTES
+    from pa_agent.ai.spare_lane import _PREFERRED_ROUTES
 
     cands = build_candidates(http_get=_get, max_candidates=60)
     models = [c.model for c in cands]
@@ -497,9 +497,9 @@ def test_build_candidates_filters_cooldown_before_cap() -> None:
 
 def test_preferred_order_puts_thinking_routes_first() -> None:
     """A route that reasons must rank ahead of one that never reasons."""
-    from pa_agent.ai.sensenova_fallback import _PREFERRED_CODES, _THINKING_CAPABLE
+    from pa_agent.ai.spare_lane import _PREFERRED_CODES, _THINKING_CAPABLE
 
-    from pa_agent.ai.sensenova_fallback import _PREFERRED_ROUTES
+    from pa_agent.ai.spare_lane import _PREFERRED_ROUTES
 
     kilo_first = [m for m, lane in _PREFERRED_ROUTES if lane == "lane"]
     assert kilo_first[0] in _THINKING_CAPABLE
@@ -509,7 +509,7 @@ def test_preferred_order_puts_thinking_routes_first() -> None:
         f"non-thinking routes too early: {list(zip(kilo_first, [m in _THINKING_CAPABLE for m in kilo_first]))}"
     )
     # A preset must reference a real variant, or the first call would crash.
-    from pa_agent.ai.sensenova_fallback import (
+    from pa_agent.ai.spare_lane import (
         _REASONING_VARIANTS_BY_NAME,
         _REASONING_VARIANT_PRESET,
     )
@@ -520,13 +520,13 @@ def test_preferred_order_puts_thinking_routes_first() -> None:
 
 def test_preferred_order_covers_measured_routes() -> None:
     """顺序按实测耗时；每条候选都必须有推理占比与字数记录。"""
-    from pa_agent.ai.sensenova_fallback import (
+    from pa_agent.ai.spare_lane import (
         _PREFERRED_CODES,
         _REASONING_CHARS,
         _REASONING_CJK_SHARE,
     )
 
-    from pa_agent.ai.sensenova_fallback import _PREFERRED_ROUTES
+    from pa_agent.ai.spare_lane import _PREFERRED_ROUTES
 
     # 每条优先项都必须声明车道，且模型不重复
     assert all(lane for _m, lane in _PREFERRED_ROUTES)
@@ -545,7 +545,7 @@ def test_chinese_thinking_instruction_is_not_used_as_a_fix() -> None:
     super-vl at 0% Chinese and lightning at 15%, so the instruction was removed
     and the routes are ranked by language instead.
     """
-    from pa_agent.ai.glm_flash_lite import build_messages
+    from pa_agent.ai.lite_contract import build_messages
 
     messages = build_messages(make_frame(), "stage2")
     system = messages[0]["content"]
@@ -555,7 +555,7 @@ def test_chinese_thinking_instruction_is_not_used_as_a_fix() -> None:
 
 def test_measured_preset_skips_discovery_on_first_call() -> None:
     """The seeded route is measured to want effort=minimal, not the token budget."""
-    from pa_agent.ai.sensenova_fallback import _REASONING_VARIANT_PRESET
+    from pa_agent.ai.spare_lane import _REASONING_VARIANT_PRESET
 
     seeded_model = next(iter(_REASONING_VARIANT_PRESET))
     assert _REASONING_VARIANT_PRESET.get(seeded_model) == "minimal"
@@ -762,7 +762,7 @@ def test_wait_ok_from_validator_is_not_treated_as_error() -> None:
 
 
 def test_sse_line_parser_reads_data_lines_only() -> None:
-    from pa_agent.ai.sensenova_fallback import _sse_line_to_event
+    from pa_agent.ai.spare_lane import _sse_line_to_event
 
     assert _sse_line_to_event('data: {"choices": []}') == {"choices": []}
     assert _sse_line_to_event("") is None
@@ -912,7 +912,7 @@ def test_route_ignoring_stream_still_shows_its_answer() -> None:
 
 
 def test_spare_channel_runs_before_the_configured_provider_chain() -> None:
-    """Primary failure => spare channel first; GLM only if the spare channel fails."""
+    """Primary failure => spare channel first; 备用 only if the spare channel fails."""
     from pa_agent.config.settings import AIProviderSettings
 
     settings = _sensenova_settings()
@@ -1080,7 +1080,7 @@ def test_free_fallback_quality_gate_rejects_prose_and_accepts_lite_contract() ->
 def test_free_stage2_salvages_last_reply_after_pool_exhaustion() -> None:
     """When every candidate misses the quality gate, the last reply is salvaged once."""
     from pa_agent.ai.json_validator import Ok
-    from pa_agent.ai.sensenova_fallback import FreeStageFailure
+    from pa_agent.ai.spare_lane import FreeStageFailure
 
     settings = _sensenova_settings()
     orch = _orchestrator(settings)
@@ -1095,10 +1095,10 @@ def test_free_stage2_salvages_last_reply_after_pool_exhaustion() -> None:
         attempts=[], message="all failed", last_reply=prose_reply
     )
     with patch(
-        "pa_agent.ai.sensenova_fallback.run_free_stage_fallback",
+        "pa_agent.ai.spare_lane.run_free_stage_fallback",
         return_value=failure,
     ):
-        recovered = orch._try_sensenova_free_stage(  # type: ignore[attr-defined]
+        recovered = orch._try_spare_lane_stage(  # type: ignore[attr-defined]
             stage="stage2",
             messages=[{"role": "user", "content": "stage2"}],
             validate_reply=lambda reply: orch._validator.validate(

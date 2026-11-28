@@ -5,7 +5,7 @@ from pa_agent.ai.decision_display import reconcile_lite_decision
 from pa_agent.ai.json_validator import JsonValidator, Ok
 from pa_agent.gui.stage2_payload import prepare_stage2_for_ui
 from pa_agent.util.trade_metrics import validate_take_profit_2_geometry
-from tests.unit.test_glm_flash_lite import payload
+from tests.unit.test_lite_contract import payload
 
 
 def test_single_target_exception_is_explicit_and_primary_remains_strict():
@@ -23,7 +23,7 @@ def test_valid_lite_single_target_not_rejected_for_duplicate_target():
     p["decision"].update(order_type="限价单", order_direction="做多", entry_price=2000,
         stop_loss_price=1980, take_profit_price=2040, take_profit_price_2=None,
         estimated_win_rate=60)
-    out = JsonValidator().validate("stage2", json.dumps(p), glm_flash_lite=True)
+    out = JsonValidator().validate("stage2", json.dumps(p), lite_contract=True)
     assert isinstance(out, Ok), out
     assert out.obj["decision"]["order_type"] != "不下单", out.obj
     assert out.obj["model_decision"]["take_profit_price_2"] is None

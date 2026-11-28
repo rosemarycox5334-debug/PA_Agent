@@ -482,11 +482,11 @@ class SettingsDialog(QDialog):
 
         p.backup_glm_api_key = self._glm_key_edit.text().strip()
         if p.backup_glm_api_key:
-            from pa_agent.ai.glm_backup import ensure_backup_fallback
+            from pa_agent.ai.backup_channel import ensure_backup_fallback
 
             ensure_backup_fallback(p)
         elif str(getattr(p, "base_url", "")).startswith("https://token.sensenova.cn"):
-            from pa_agent.ai.glm_backup import BACKUP_BASE_URL, BACKUP_MODEL
+            from pa_agent.ai.backup_channel import BACKUP_BASE_URL, BACKUP_MODEL
 
             p.fallbacks = [
                 fb for fb in (getattr(p, "fallbacks", None) or [])
@@ -520,8 +520,8 @@ class SettingsDialog(QDialog):
         self.accept()
 
     def _refresh_glm_key_row(self) -> None:
-        """Show the GLM backup key row for SenseNova or Ark primary gateways."""
-        from pa_agent.ai.glm_backup import is_backup_eligible
+        """Show the 备用 backup key row for 备用通道 or 主网关 primary gateways."""
+        from pa_agent.ai.backup_channel import is_backup_eligible
 
         visible = is_backup_eligible(self._base_url_edit.text().strip())
         self._glm_key_label.setVisible(visible)

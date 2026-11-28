@@ -5,7 +5,7 @@ import pytest
 
 from pa_agent.ai.json_validator import JsonValidator, Ok
 from tests.integration.conftest import make_frame
-from tests.unit.test_glm_flash_lite import payload
+from tests.unit.test_lite_contract import payload
 
 DIRS = ("bullish", "bearish", "neutral")
 
@@ -18,7 +18,7 @@ def test_single_direction_source_across_panels(summary_dir, model_dir):
     p["next_bar_prediction"]["direction"] = model_dir
     p["diagnosis_summary"] = {"cycle_position": "unknown", "direction": summary_dir,
                               "key_signals": []}
-    out = JsonValidator().validate("stage2", json.dumps(p), glm_flash_lite=True,
+    out = JsonValidator().validate("stage2", json.dumps(p), lite_contract=True,
         kline_frame=make_frame())
     assert isinstance(out, Ok), out
     summary = out.obj["diagnosis_summary"]
@@ -33,7 +33,7 @@ def test_mismatch_is_recorded_not_silently_swallowed():
     p["next_cycle_prediction"]["direction"] = "bearish"
     p["diagnosis_summary"] = {"cycle_position": "trending_tr", "direction": "bullish",
                               "key_signals": []}
-    out = JsonValidator().validate("stage2", json.dumps(p), glm_flash_lite=True,
+    out = JsonValidator().validate("stage2", json.dumps(p), lite_contract=True,
         kline_frame=make_frame(),
         stage1_json={"cycle_position": "trending_tr", "direction": "bullish"})
     summary = out.obj["diagnosis_summary"]
@@ -51,7 +51,7 @@ def test_panels_show_same_direction():
     p["next_bar_prediction"]["direction"] = "bearish"
     p["diagnosis_summary"] = {"cycle_position": "unknown", "direction": "bullish",
                               "key_signals": []}
-    out = JsonValidator().validate("stage2", json.dumps(p), glm_flash_lite=True,
+    out = JsonValidator().validate("stage2", json.dumps(p), lite_contract=True,
         kline_frame=make_frame(), stage1_json=None)
     obj = out.obj
     decision = DecisionPanel()

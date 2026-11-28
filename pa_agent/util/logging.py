@@ -77,8 +77,8 @@ class DropRateLimitExhaustedFilter(logging.Filter):
 #: entirely; the log file keeps every detail for diagnosis.
 _SPARE_DIAGNOSTIC_LOGGERS = (
     "pa_agent.ai.lite_fallback",
-    "pa_agent.ai.glm_backup",
-    "pa_agent.ai.glm_flash_lite",
+    "pa_agent.ai.backup_channel",
+    "pa_agent.ai.lite_contract",
     "pa_agent.orchestrator.free_chat",
 )
 
@@ -119,7 +119,7 @@ class ConsoleFormatter(MaskingFormatter):
     def format(self, record: logging.LogRecord) -> str:
         message = record.getMessage()
         is_backup = (
-            record.name == "pa_agent.ai.sensenova_fallback"
+            record.name == "pa_agent.ai.spare_lane"
             or "SenseNova free fallback" in message
             or "switching to fallback model=" in message
             or "provider fallback" in message

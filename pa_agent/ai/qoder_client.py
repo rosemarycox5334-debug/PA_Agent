@@ -1,6 +1,6 @@
 """Qoder CN API client for PA Agent.
 
-Implements the same interface as :class:`pa_agent.ai.deepseek_client.DeepSeekClient`
+Implements the same interface as :class:`pa_agent.ai.llm_client.LLMClient`
 (``stream_chat`` and ``update_provider``) but talks to Qoder CN's local
 sidecar WebSocket API at ``ws://127.0.0.1:36510/ws``.
 
@@ -25,7 +25,7 @@ import time
 import uuid
 from typing import Any, Callable, TYPE_CHECKING
 
-from pa_agent.ai.deepseek_client import AIReply, AIUsage, CancelledError
+from pa_agent.ai.llm_client import AIReply, AIUsage, CancelledError
 from pa_agent.ai.json_validator import _extract_outer_json_object
 from pa_agent.ai.qoder_connector import (
     _QODER_WS_URL,

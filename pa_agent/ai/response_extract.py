@@ -6,7 +6,7 @@ from typing import Any
 
 
 def reasoning_from_response(response: dict[str, Any] | None) -> str:
-    """Return thinking text from DeepSeek flat or OpenAI choices-shaped payloads."""
+    """Return thinking text from 上游 flat or OpenAI choices-shaped payloads."""
     if not isinstance(response, dict):
         return ""
     top = response.get("reasoning_content")

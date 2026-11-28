@@ -27,7 +27,7 @@ class AIProviderSettings(BaseModel):
     #: 因此不存在递归。
     fallbacks: list["AIProviderSettings"] = Field(default_factory=list)
     #: 备用链路的 api key（可选）。
-    #: 由 glm_backup.ensure_backup_fallback() 自动挂到 fallbacks 链上。
+    #: 由 backup_channel.ensure_backup_fallback() 自动挂到 fallbacks 链上。
     backup_glm_api_key: str = ""
 
 

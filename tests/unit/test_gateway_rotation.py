@@ -1,4 +1,4 @@
-"""方舟模型轮换：每次分析换一个，游标持久化，重启继续。"""
+"""主网关模型轮换：每次分析换一个，游标持久化，重启继续。"""
 from __future__ import annotations
 
 from pathlib import Path
@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from pa_agent.ai.ark_gateway import (
+from pa_agent.ai.gateway_pool import (
     GATEWAY_BASE_URL,
     GATEWAY_ROTATION_POOL,
     next_rotation_model,
@@ -28,7 +28,7 @@ def _orch(provider: AIProviderSettings) -> TwoStageOrchestrator:
 @pytest.fixture()
 def state_file(tmp_path, monkeypatch):
     path = tmp_path / "ark_rotation_state.json"
-    monkeypatch.setattr("pa_agent.ai.ark_gateway.rotation_state_path", lambda: path)
+    monkeypatch.setattr("pa_agent.ai.gateway_pool.rotation_state_path", lambda: path)
     return path
 
 

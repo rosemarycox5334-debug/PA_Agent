@@ -1,4 +1,4 @@
-"""Tests for the spare-model layer (sensenova-6.8-flash-lite).
+"""Tests for the spare-model layer (spare-6.8-flash-lite).
 
 Covers the two measured requirements (user-tailed messages, 16384 shared
 budget), the streaming transport, the heartbeat, the eligibility gate, the
@@ -13,7 +13,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from pa_agent.ai import lite_fallback
-from pa_agent.ai.deepseek_client import CancelledError
+from pa_agent.ai.llm_client import CancelledError
 from pa_agent.config.settings import AIProviderSettings, Settings
 from pa_agent.orchestrator.free_chat import FreeChatSession
 from pa_agent.orchestrator.two_stage import TwoStageOrchestrator
@@ -383,11 +383,11 @@ class TestFollowUpWiring:
 
         # Keep the spare lane offline: this test is about the spare model being
         # skipped, not about which channel eventually answers.
-        from pa_agent.ai.sensenova_fallback import FreeStageFailure
+        from pa_agent.ai.spare_lane import FreeStageFailure
 
         monkeypatch.setattr("pa_agent.ai.lite_fallback.try_lite_stage", fake_try)
         monkeypatch.setattr(
-            "pa_agent.ai.sensenova_fallback.run_free_stage_fallback",
+            "pa_agent.ai.spare_lane.run_free_stage_fallback",
             lambda **kwargs: FreeStageFailure(attempts=[], message="all failed"),
         )
 

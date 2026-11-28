@@ -764,7 +764,7 @@ COMMON_SYSTEM_STAGE2_TXT_FILES: tuple[str, ...] = (
 # Back-compat alias for UI helpers that list “common” files (Stage 2 full tree).
 COMMON_SYSTEM_PROMPT_TXT_FILES: tuple[str, ...] = COMMON_SYSTEM_STAGE2_TXT_FILES
 
-# Process-wide system prompt cache: DeepSeek KV hits need byte-identical prefixes
+# Process-wide system prompt cache: 上游 KV hits need byte-identical prefixes
 # across PromptAssembler instances that share the same prompt directory.
 _SYSTEM_PROMPT_CACHE: dict[str, str] = {}
 
@@ -920,7 +920,7 @@ class PromptAssembler:
         return bool(getattr(cfg, "stage2_load_full_strategy_library", False))
 
     # ── Process-level system-prompt cache ────────────────────────────────────
-    # DeepSeek KV Cache hits require the *prefix* of consecutive requests to
+    # 上游 KV Cache hits require the *prefix* of consecutive requests to
     # be byte-identical.  System prompts are fully static (persona + txt files)
     # and never change during a session, so we cache them at the process level.
     # Stage 1 and Stage 2 share one system blob so S1→S2 prefix matches.
@@ -1591,7 +1591,7 @@ class PromptAssembler:
         Standalone mode (OpenClaw Agent and similar):
           [system, user(S2 task + full K-line tables)]
         """
-        from pa_agent.ai.deepseek_client import supports_kv_prefix_chain
+        from pa_agent.ai.llm_client import supports_kv_prefix_chain
 
         if use_prefix_chain is None:
             use_prefix_chain = supports_kv_prefix_chain(provider_settings)

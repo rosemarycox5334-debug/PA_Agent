@@ -1,4 +1,4 @@
-"""火山方舟自动降级链的单元测试。
+"""主网关自动降级链的单元测试。
 
 覆盖用户要求的四条行为：
   1. 模型填 ``deepseek-flash`` 时自动翻译成方舟真实模型 ID；
@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from pa_agent.ai.ark_gateway import (
+from pa_agent.ai.gateway_pool import (
     GATEWAY_BASE_URL,
     GATEWAY_MODEL_POOL,
     GATEWAY_THINKING_EFFORT,
@@ -21,8 +21,8 @@ from pa_agent.ai.ark_gateway import (
     is_gateway_base,
     resolve_gateway_model,
 )
-from pa_agent.ai.deepseek_client import _effective_api_model, _resolve_thinking_params
-from pa_agent.ai.glm_backup import BACKUP_BASE_URL, BACKUP_MODEL, ensure_backup_fallback, is_backup_eligible
+from pa_agent.ai.llm_client import _effective_api_model, _resolve_thinking_params
+from pa_agent.ai.backup_channel import BACKUP_BASE_URL, BACKUP_MODEL, ensure_backup_fallback, is_backup_eligible
 from pa_agent.config.settings import AIProviderSettings, Settings
 from pa_agent.orchestrator.two_stage import TwoStageOrchestrator
 
@@ -120,7 +120,7 @@ def _orch(provider: AIProviderSettings) -> TwoStageOrchestrator:
 
 
 def test_same_gateway_switch_keeps_strict_validation():
-    """方舟内部换模型不应触发 relaxed 校验。"""
+    """主网关内部换模型不应触发 relaxed 校验。"""
     fb = AIProviderSettings(model="glm-5-3-flash-260828", base_url=GATEWAY_BASE_URL, api_key="ark-test")
     o = _orch(_ark())
     assert o._try_next_provider_fallback(
@@ -131,7 +131,7 @@ def test_same_gateway_switch_keeps_strict_validation():
 
 
 def test_cross_gateway_switch_relaxes_validation():
-    """落到 GLM 备用通道时才放宽校验。"""
+    """落到 备用 备用通道时才放宽校验。"""
     fb = AIProviderSettings(model=BACKUP_MODEL, base_url=BACKUP_BASE_URL, api_key="glm-key")
     o = _orch(_ark())
     assert o._try_next_provider_fallback(
@@ -141,7 +141,7 @@ def test_cross_gateway_switch_relaxes_validation():
 
 
 def test_full_chain_ark_pool_then_glm():
-    """方舟池全部失败后仍能落到 GLM。"""
+    """主网关池全部失败后仍能落到 备用。"""
     p = _ark()
     p.backup_glm_api_key = "glm-key"
     ensure_gateway_fallbacks(p)

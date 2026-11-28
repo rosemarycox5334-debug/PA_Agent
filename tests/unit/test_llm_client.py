@@ -1,17 +1,17 @@
-"""Unit tests for DeepSeekClient (task 6.5)."""
+"""Unit tests for LLMClient (task 6.5)."""
 from __future__ import annotations
 
 import sys
 import pytest
 from unittest.mock import MagicMock, patch, call
 from pa_agent.config.settings import AIProviderSettings
-from pa_agent.ai.deepseek_client import (
-    DeepSeekClient,
+from pa_agent.ai.llm_client import (
+    LLMClient,
     AIReply,
     AIUsage,
     CancelledError,
     _completion_max_tokens,
-    _is_deepseek_model,
+    _is_native_model,
     _openclaw_agent_request_extra,
 )
 
@@ -45,13 +45,13 @@ def _make_mock_response(content: str = "hello", reasoning: str = "thinking...") 
 def test_chat_does_not_send_forbidden_params():
     """chat() must never pass temperature/top_p/presence_penalty/frequency_penalty."""
     settings = _make_settings()
-    client = DeepSeekClient(settings)
+    client = LLMClient(settings)
 
     mock_resp = _make_mock_response()
     mock_openai = MagicMock()
     mock_openai.return_value.chat.completions.create.return_value = mock_resp
 
-    with patch("pa_agent.ai.deepseek_client._OpenAI", mock_openai):
+    with patch("pa_agent.ai.llm_client._OpenAI", mock_openai):
         reply = client.chat([{"role": "user", "content": "hi"}])
 
     call_kwargs = mock_openai.return_value.chat.completions.create.call_args
@@ -63,19 +63,19 @@ def test_chat_does_not_send_forbidden_params():
 
 
 def test_chat_extra_body_thinking_enabled():
-    """DeepSeek v4+ uses thinking.type=adaptive + output_config.effort."""
+    """上游 v4+ uses thinking.type=adaptive + output_config.effort."""
     settings = _make_settings()
     settings.base_url = "https://api.deepseek.com"
     settings.model = "deepseek-v4-pro"
     settings.thinking = True
     settings.reasoning_effort = "max"
-    client = DeepSeekClient(settings)
+    client = LLMClient(settings)
 
     mock_resp = _make_mock_response()
     mock_openai = MagicMock()
     mock_openai.return_value.chat.completions.create.return_value = mock_resp
 
-    with patch("pa_agent.ai.deepseek_client._OpenAI", mock_openai):
+    with patch("pa_agent.ai.llm_client._OpenAI", mock_openai):
         client.chat([{"role": "user", "content": "hi"}])
 
     call_kwargs = mock_openai.return_value.chat.completions.create.call_args
@@ -93,10 +93,10 @@ def test_completion_max_tokens_deepseek_cap():
 
 
 def test_sensenova_thinking_uses_enabled_disabled_not_adaptive():
-    """SenseNova (token.sensenova.cn) 网关只接受 thinking.type 的
+    """备用通道 (token.spare.cn) 网关只接受 thinking.type 的
     enabled/disabled/auto，不接受 DeepSeek 原生的 adaptive。
-    即使用户模型名是 deepseek-v4-flash，参数格式也随 SenseNova 网关。"""
-    from pa_agent.ai.deepseek_client import _resolve_thinking_params
+    即使用户模型名是 deepseek-v4-flash，参数格式也随 备用通道 网关。"""
+    from pa_agent.ai.llm_client import _resolve_thinking_params
 
     settings = _make_settings()
     settings.base_url = "https://token.sensenova.cn/api/llm/v1"
@@ -125,7 +125,7 @@ def test_completion_max_tokens_unknown_gateway_global_cap():
 
 
 def test_completion_max_tokens_bai_caps_at_8192():
-    """B.AI (api.b.ai) 网关的 deepseek-v4-flash completion 上限为 8192，
+    """第三方网关 (api.b.ai) 网关的 deepseek-v4-flash completion 上限为 8192，
     不能套用默认的 384000，否则上游 400。"""
     settings = _make_settings()
     settings.base_url = "https://api.b.ai/v1"
@@ -134,10 +134,10 @@ def test_completion_max_tokens_bai_caps_at_8192():
 
 
 def test_bai_thinking_uses_deepseek_adaptive_not_enabled():
-    """B.AI deepseek-v4-flash 用 DeepSeek 原生 thinking 格式
+    """第三方网关 deepseek-v4-flash 用 上游 原生 thinking 格式
     （thinking.type=adaptive + output_config.effort），即 thinkingFormat=deepseek，
-    不是 SenseNova 那种 enabled。"""
-    from pa_agent.ai.deepseek_client import _resolve_thinking_params
+    不是 备用通道 那种 enabled。"""
+    from pa_agent.ai.llm_client import _resolve_thinking_params
 
     settings = _make_settings()
     settings.base_url = "https://api.b.ai/v1"
@@ -157,8 +157,8 @@ def test_bai_thinking_uses_deepseek_adaptive_not_enabled():
 
 
 def test_bai_max_effort_clamped_to_high():
-    """B.AI 声明的 reasoningEfforts 只有 low/medium/high；把 max 夹到 high。"""
-    from pa_agent.ai.deepseek_client import _resolve_thinking_params
+    """第三方网关 声明的 reasoningEfforts 只有 low/medium/high；把 max 夹到 high。"""
+    from pa_agent.ai.llm_client import _resolve_thinking_params
 
     settings = _make_settings()
     settings.base_url = "https://api.b.ai/v1"
@@ -175,13 +175,13 @@ def test_bai_chat_sends_capped_max_tokens():
     settings.model = "deepseek-v4-flash"
     settings.thinking = True
     settings.reasoning_effort = "high"
-    client = DeepSeekClient(settings)
+    client = LLMClient(settings)
 
     mock_resp = _make_mock_response()
     mock_openai = MagicMock()
     mock_openai.return_value.chat.completions.create.return_value = mock_resp
 
-    with patch("pa_agent.ai.deepseek_client._OpenAI", mock_openai):
+    with patch("pa_agent.ai.llm_client._OpenAI", mock_openai):
         client.chat([{"role": "user", "content": "hi"}])
 
     kwargs = mock_openai.return_value.chat.completions.create.call_args.kwargs
@@ -199,7 +199,7 @@ def test_completion_max_tokens_packy_claude_cap():
 
 
 def test_packy_hoists_system_message_to_extra_body():
-    from pa_agent.ai.deepseek_client import _prepare_chat_messages
+    from pa_agent.ai.llm_client import _prepare_chat_messages
 
     settings = _make_settings()
     settings.base_url = "https://www.packyapi.com/v1"
@@ -218,7 +218,7 @@ def test_packy_claude_thinking_uses_budget_not_reasoning_effort():
     settings.base_url = "https://www.packyapi.com/v1"
     settings.model = "claude-sonnet-4-6"
     settings.thinking = True
-    from pa_agent.ai.deepseek_client import _resolve_thinking_params
+    from pa_agent.ai.llm_client import _resolve_thinking_params
 
     extra, effort = _resolve_thinking_params(settings, thinking=True, reasoning_effort="max")
     assert effort is None
@@ -232,13 +232,13 @@ def test_chat_sends_max_tokens_when_thinking():
     settings.model = "deepseek-v4-pro"
     settings.thinking = True
     settings.reasoning_effort = "medium"
-    client = DeepSeekClient(settings)
+    client = LLMClient(settings)
 
     mock_resp = _make_mock_response()
     mock_openai = MagicMock()
     mock_openai.return_value.chat.completions.create.return_value = mock_resp
 
-    with patch("pa_agent.ai.deepseek_client._OpenAI", mock_openai):
+    with patch("pa_agent.ai.llm_client._OpenAI", mock_openai):
         client.chat([{"role": "user", "content": "hi"}])
 
     kwargs = mock_openai.return_value.chat.completions.create.call_args.kwargs
@@ -251,13 +251,13 @@ def test_chat_yunwu_opus_47_sends_adaptive_thinking():
     settings.model = "claude-opus-4-7"
     settings.thinking = True
     settings.reasoning_effort = "high"
-    client = DeepSeekClient(settings)
+    client = LLMClient(settings)
 
     mock_resp = _make_mock_response()
     mock_openai = MagicMock()
     mock_openai.return_value.chat.completions.create.return_value = mock_resp
 
-    with patch("pa_agent.ai.deepseek_client._OpenAI", mock_openai):
+    with patch("pa_agent.ai.llm_client._OpenAI", mock_openai):
         client.chat([{"role": "user", "content": "hi"}])
 
     kwargs = mock_openai.return_value.chat.completions.create.call_args.kwargs
@@ -271,13 +271,13 @@ def test_chat_yunwu_thinking_off_sends_nothing():
     settings.base_url = "https://yunwu.ai/v1"
     settings.model = "claude-opus-4-7"
     settings.thinking = False
-    client = DeepSeekClient(settings)
+    client = LLMClient(settings)
 
     mock_resp = _make_mock_response()
     mock_openai = MagicMock()
     mock_openai.return_value.chat.completions.create.return_value = mock_resp
 
-    with patch("pa_agent.ai.deepseek_client._OpenAI", mock_openai):
+    with patch("pa_agent.ai.llm_client._OpenAI", mock_openai):
         client.chat([{"role": "user", "content": "hi"}])
 
     kwargs = mock_openai.return_value.chat.completions.create.call_args.kwargs
@@ -289,13 +289,13 @@ def test_chat_cancel_token_raises():
     """If cancel_token is set, chat() raises CancelledError before calling API."""
     from pa_agent.util.threading import CancelToken
     settings = _make_settings()
-    client = DeepSeekClient(settings)
+    client = LLMClient(settings)
 
     token = CancelToken()
     token.set()
 
     mock_openai = MagicMock()
-    with patch("pa_agent.ai.deepseek_client._OpenAI", mock_openai):
+    with patch("pa_agent.ai.llm_client._OpenAI", mock_openai):
         with pytest.raises(CancelledError):
             client.chat([{"role": "user", "content": "hi"}], cancel_token=token)
 
@@ -307,14 +307,14 @@ def test_chat_no_plaintext_key_in_logs(caplog):
     """API key must not appear in log output."""
     import logging
     settings = _make_settings(api_key="sk-super-secret-9999")
-    client = DeepSeekClient(settings)
+    client = LLMClient(settings)
 
     mock_resp = _make_mock_response()
     mock_openai = MagicMock()
     mock_openai.return_value.chat.completions.create.return_value = mock_resp
 
-    with caplog.at_level(logging.DEBUG, logger="pa_agent.ai.deepseek_client"):
-        with patch("pa_agent.ai.deepseek_client._OpenAI", mock_openai):
+    with caplog.at_level(logging.DEBUG, logger="pa_agent.ai.llm_client"):
+        with patch("pa_agent.ai.llm_client._OpenAI", mock_openai):
             client.chat([{"role": "user", "content": "hi"}])
 
     for record in caplog.records:
@@ -326,13 +326,13 @@ def test_chat_no_plaintext_key_in_logs(caplog):
 def test_chat_returns_aireply_fields():
     """chat() returns an AIReply with all expected fields populated."""
     settings = _make_settings()
-    client = DeepSeekClient(settings)
+    client = LLMClient(settings)
 
     mock_resp = _make_mock_response(content="answer", reasoning="thought")
     mock_openai = MagicMock()
     mock_openai.return_value.chat.completions.create.return_value = mock_resp
 
-    with patch("pa_agent.ai.deepseek_client._OpenAI", mock_openai):
+    with patch("pa_agent.ai.llm_client._OpenAI", mock_openai):
         reply = client.chat([{"role": "user", "content": "hi"}])
 
     assert isinstance(reply, AIReply)
@@ -345,8 +345,8 @@ def test_chat_returns_aireply_fields():
 
 
 def test_openclaw_is_not_treated_as_deepseek_model() -> None:
-    assert _is_deepseek_model("openclaw") is False
-    assert _is_deepseek_model("deepseek-v4-pro") is True
+    assert _is_native_model("openclaw") is False
+    assert _is_native_model("deepseek-v4-pro") is True
 
 
 def test_openclaw_agent_request_includes_tool_choice_none() -> None:
@@ -362,7 +362,7 @@ def test_stream_chat_passes_tool_choice_none_for_openclaw() -> None:
     settings.model = "openclaw"
     settings.base_url = "http://127.0.0.1:58579/v1"
     settings.thinking = False
-    client = DeepSeekClient(settings)
+    client = LLMClient(settings)
 
     mock_openai = MagicMock()
     mock_stream = iter([])
@@ -374,7 +374,7 @@ def test_stream_chat_passes_tool_choice_none_for_openclaw() -> None:
     mock_openai.return_value.chat.completions.create.side_effect = _create
 
     with patch("pa_agent.ai.qclaw_connector.detect_qclaw", return_value=True):
-        with patch("pa_agent.ai.deepseek_client._OpenAI", mock_openai):
+        with patch("pa_agent.ai.llm_client._OpenAI", mock_openai):
             try:
                 client.stream_chat([{"role": "user", "content": "hi"}])
             except Exception:
@@ -389,13 +389,13 @@ def test_mimo_chat_sends_enable_thinking_extra_body() -> None:
     settings.base_url = "https://api.xiaomimimo.com/v1"
     settings.model = "mimo-v2-flash"
     settings.thinking = True
-    client = DeepSeekClient(settings)
+    client = LLMClient(settings)
 
     mock_resp = _make_mock_response()
     mock_openai = MagicMock()
     mock_openai.return_value.chat.completions.create.return_value = mock_resp
 
-    with patch("pa_agent.ai.deepseek_client._OpenAI", mock_openai):
+    with patch("pa_agent.ai.llm_client._OpenAI", mock_openai):
         client.chat([{"role": "user", "content": "hi"}])
 
     kwargs = mock_openai.return_value.chat.completions.create.call_args.kwargs
@@ -408,7 +408,7 @@ def test_mimo_chat_patches_tool_call_messages_before_send() -> None:
     settings.base_url = "https://api.xiaomimimo.com/v1"
     settings.model = "mimo-v2.5-pro"
     settings.thinking = False
-    client = DeepSeekClient(settings)
+    client = LLMClient(settings)
 
     mock_resp = _make_mock_response()
     mock_openai = MagicMock()
@@ -429,7 +429,7 @@ def test_mimo_chat_patches_tool_call_messages_before_send() -> None:
         },
     ]
 
-    with patch("pa_agent.ai.deepseek_client._OpenAI", mock_openai):
+    with patch("pa_agent.ai.llm_client._OpenAI", mock_openai):
         client.chat(messages)
 
     sent_messages = mock_openai.return_value.chat.completions.create.call_args.kwargs["messages"]

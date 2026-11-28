@@ -1,4 +1,4 @@
-"""火山方舟 (Ark) 网关适配的单元测试。
+"""主网关 (Ark) 网关适配的单元测试。
 
 覆盖三处实测差异（2026-11，真实 API 验证）：
   1. max_tokens 上限远低于默认 384000（豆包 262144），否则 400；
@@ -12,8 +12,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from pa_agent.config.settings import AIProviderSettings
-from pa_agent.ai.deepseek_client import (
-    DeepSeekClient,
+from pa_agent.ai.llm_client import (
+    LLMClient,
     _ARK_MAX_OUTPUT_TOKENS,
     _is_ark,
     _resolve_thinking_params,
@@ -70,7 +70,7 @@ def test_ark_thinking_enabled_uses_enabled_not_adaptive():
 
 
 def test_ark_effort_always_low():
-    """方舟一律使用 low（用户要求：不论设置里选什么）。"""
+    """主网关一律使用 low（用户要求：不论设置里选什么）。"""
     extra, effort = _resolve_thinking_params(
         _settings("glm-5-3-flash-260828", thinking=True, effort="max"),
         thinking=None,
@@ -96,8 +96,8 @@ def test_ark_chat_omits_temperature_and_caps_max_tokens(model):
     mock_openai = MagicMock()
     mock_openai.return_value.chat.completions.create.return_value = _mock_response()
 
-    with patch("pa_agent.ai.deepseek_client._OpenAI", mock_openai):
-        DeepSeekClient(settings).chat([{"role": "user", "content": "hi"}])
+    with patch("pa_agent.ai.llm_client._OpenAI", mock_openai):
+        LLMClient(settings).chat([{"role": "user", "content": "hi"}])
 
     kwargs = mock_openai.return_value.chat.completions.create.call_args.kwargs
     assert "temperature" not in kwargs
@@ -110,8 +110,8 @@ def test_ark_chat_sends_reasoning_effort_when_thinking_on():
     mock_openai = MagicMock()
     mock_openai.return_value.chat.completions.create.return_value = _mock_response()
 
-    with patch("pa_agent.ai.deepseek_client._OpenAI", mock_openai):
-        DeepSeekClient(settings).chat([{"role": "user", "content": "hi"}])
+    with patch("pa_agent.ai.llm_client._OpenAI", mock_openai):
+        LLMClient(settings).chat([{"role": "user", "content": "hi"}])
 
     kwargs = mock_openai.return_value.chat.completions.create.call_args.kwargs
     assert kwargs["reasoning_effort"] == "low"

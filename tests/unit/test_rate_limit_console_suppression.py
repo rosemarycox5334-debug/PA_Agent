@@ -115,10 +115,10 @@ def test_every_give_up_variant_is_dropped(msg):
     assert stream.getvalue() == ""
 
 
-# ── The SenseNova "tpm exhausted / code 8" flavour ───────────────────────────
+# ── The 备用通道 "tpm exhausted / code 8" flavour ───────────────────────────
 
 _STREAM_ERROR = (
-    "DeepSeekClient stream error after 805 ms: Error code: 429 - "
+    "LLMClient stream error after 805 ms: Error code: 429 - "
     "{'error': {'message': 'tpm exhausted', 'type': 'quota_exceeded_error', 'code': '8'}}"
 )
 
@@ -129,7 +129,7 @@ def test_stream_error_console_wording_is_neutral():
     _console_handler(stream).handle(_record(_STREAM_ERROR))
     out = stream.getvalue()
     assert out, "a neutral progress line is expected"
-    for bad in ("429", "tpm", "quota", "code", "stream error", "DeepSeekClient"):
+    for bad in ("429", "tpm", "quota", "code", "stream error", "LLMClient"):
         assert bad.lower() not in out.lower(), f"console leaked {bad!r}: {out}"
 
 

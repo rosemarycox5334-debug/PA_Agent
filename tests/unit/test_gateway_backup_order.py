@@ -1,4 +1,4 @@
-"""方舟降级顺序（用户 2026-11-08 指定）：
+"""主网关降级顺序（用户 2026-11-08 指定）：
 
     备用链路 → 方舟模型池（轮换 + 逐个换）→ GLM 备用
 
@@ -10,9 +10,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from pa_agent.ai.ark_gateway import GATEWAY_BASE_URL, ensure_gateway_fallbacks
-from pa_agent.ai.deepseek_client import AIReply, AIUsage
-from pa_agent.ai.glm_backup import BACKUP_BASE_URL, BACKUP_MODEL, ensure_backup_fallback
+from pa_agent.ai.gateway_pool import GATEWAY_BASE_URL, ensure_gateway_fallbacks
+from pa_agent.ai.llm_client import AIReply, AIUsage
+from pa_agent.ai.backup_channel import BACKUP_BASE_URL, BACKUP_MODEL, ensure_backup_fallback
 from pa_agent.config.settings import AIProviderSettings, Settings
 from pa_agent.orchestrator.two_stage import TwoStageOrchestrator
 from pa_agent.util.threading import CancelToken
@@ -64,7 +64,7 @@ def _call(orch, free_lane=None, state=None):
 
 
 def test_ark_backup_runs_before_primary():
-    """方舟下先用备用链路，主模型不该被调用。"""
+    """主网关下先用备用链路，主模型不该被调用。"""
     orch, client = _build(_ark_provider())
     seen: list[str] = []
 
@@ -92,7 +92,7 @@ def test_ark_primary_used_after_backup_fails():
 
 
 def test_ark_pool_exhausted_then_glm():
-    """备用链路 + 方舟池全失败后，落到 GLM 备用。"""
+    """备用链路 + 主网关池全失败后，落到 备用 备用。"""
     p = _ark_provider()
     orch, client = _build(p, client_side_effect=RuntimeError("HTTP 500 server error"))
 
@@ -101,13 +101,13 @@ def test_ark_pool_exhausted_then_glm():
 
     with pytest.raises(Exception):
         _call(orch, free_lane=free_lane, state={"tried": False})
-    # 方舟 12 个候选都试过之后才切 GLM
+    # 主网关 12 个候选都试过之后才切 备用
     assert orch._provider().base_url == BACKUP_BASE_URL
     assert orch._provider().model == BACKUP_MODEL
 
 
 def test_account_overdue_skips_ark_pool_after_free_fails():
-    """账号欠费：备用链路已试过且失败 → 不逐个试方舟模型，直接 GLM。"""
+    """账号欠费：备用链路已试过且失败 → 不逐个试主网关模型，直接 备用。"""
     p = _ark_provider()
     orch, client = _build(
         p, client_side_effect=RuntimeError(
@@ -143,8 +143,8 @@ def test_ark_primary_used_when_backup_only_returns_local_fallback():
 
 
 def test_sensenova_unchanged():
-    """SenseNova 仍然是主模型优先，不被方舟规则影响。"""
-    from pa_agent.ai.sensenova_fallback import SENSENOVA_CANONICAL_BASE
+    """备用通道 仍然是主模型优先，不被主网关规则影响。"""
+    from pa_agent.ai.spare_lane import SENSENOVA_CANONICAL_BASE
 
     p = AIProviderSettings(model="deepseek-v4-flash", base_url=SENSENOVA_CANONICAL_BASE,
                            api_key="sn-key", thinking=True, reasoning_effort="low")

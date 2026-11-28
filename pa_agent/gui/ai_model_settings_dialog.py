@@ -194,16 +194,16 @@ class AIModelSettingsDialog(QDialog):
         self.accept()
 
     def _refresh_glm_key_row(self) -> None:
-        """GLM 备用 Key 在主通道为 SenseNova 或火山方舟时显示。"""
-        from pa_agent.ai.glm_backup import is_backup_eligible
+        """备用 备用 Key 在主通道为 备用通道 或主网关时显示。"""
+        from pa_agent.ai.backup_channel import is_backup_eligible
 
         visible = is_backup_eligible(self._base_url_edit.text().strip())
         self._glm_key_label.setVisible(visible)
         self._glm_key_edit.setVisible(visible)
 
     def _apply_glm_backup_key(self, p: Any) -> None:
-        """保存 GLM Key，并同步维护 fallbacks 里的 glm-4-flash 条目。"""
-        from pa_agent.ai.glm_backup import BACKUP_BASE_URL, BACKUP_MODEL, ensure_backup_fallback
+        """保存 备用 Key，并同步维护 fallbacks 里的 备用模型 条目。"""
+        from pa_agent.ai.backup_channel import BACKUP_BASE_URL, BACKUP_MODEL, ensure_backup_fallback
 
         p.backup_glm_api_key = self._glm_key_edit.text().strip()
         if p.backup_glm_api_key:

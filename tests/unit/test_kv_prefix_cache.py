@@ -1,7 +1,7 @@
-"""Unit tests for DeepSeek KV prefix-chain provider detection."""
+"""Unit tests for 上游 KV prefix-chain provider detection."""
 from __future__ import annotations
 
-from pa_agent.ai.deepseek_client import supports_kv_prefix_chain
+from pa_agent.ai.llm_client import supports_kv_prefix_chain
 from pa_agent.config.settings import AIProviderSettings
 
 

@@ -18,7 +18,7 @@ class AppContext:
     data_source: Any = None       # DataSource implementation
 
     # AI / orchestration layer
-    client: Any = None            # DeepSeekClient
+    client: Any = None            # LLMClient
     assembler: Any = None         # PromptAssembler
     router: Any = None            # route_strategy_files callable
     validator: Any = None         # JsonValidator

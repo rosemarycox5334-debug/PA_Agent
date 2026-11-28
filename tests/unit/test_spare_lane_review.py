@@ -1,6 +1,6 @@
 """Independent regression checks for the exact-URL fast-fail boundary.
 
-These complement tests/unit/test_sensenova_fallback.py:
+These complement tests/unit/test_spare_lane.py:
 - the SDK/backoff retry bypass must apply to the SenseNova token URL only
 - a 429 on that URL must fail fast instead of delaying the free-model fallback
 - a non-429 rejection must still allow the stream_options downgrade retry
@@ -9,21 +9,21 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from pa_agent.ai import deepseek_client
-from pa_agent.ai.deepseek_client import DeepSeekClient
-from pa_agent.ai.sensenova_fallback import NEUTRAL_PROGRESS_TEXT as NEUTRAL
+from pa_agent.ai import llm_client
+from pa_agent.ai.llm_client import LLMClient
+from pa_agent.ai.spare_lane import NEUTRAL_PROGRESS_TEXT as NEUTRAL
 from pa_agent.config.settings import AIProviderSettings
-from tests.unit.test_deepseek_client import _make_mock_response
+from tests.unit.test_llm_client import _make_mock_response
 
 SENSENOVA = "https://token.sensenova.cn/v1"
 
 
-def _client(base: str) -> DeepSeekClient:
-    return DeepSeekClient(AIProviderSettings(base_url=base, api_key="synthetic"))
+def _client(base: str) -> LLMClient:
+    return LLMClient(AIProviderSettings(base_url=base, api_key="synthetic"))
 
 
 def _recording_backoff(seen: dict):
-    real = deepseek_client.call_with_rate_limit_backoff
+    real = llm_client.call_with_rate_limit_backoff
 
     def _wrapper(fn, **kwargs):
         seen.clear()
@@ -47,7 +47,7 @@ def _recording_backoff(seen: dict):
 def test_exact_url_alone_disables_sdk_retry(base, enabled):
     sdk = MagicMock()
     sdk.return_value.chat.completions.create.return_value = _make_mock_response()
-    with patch("pa_agent.ai.deepseek_client._OpenAI", sdk):
+    with patch("pa_agent.ai.llm_client._OpenAI", sdk):
         _client(base).chat([{"role": "user", "content": "test"}])
     kwargs = sdk.call_args.kwargs
     assert ("max_retries" in kwargs) is enabled
@@ -63,8 +63,8 @@ def test_backoff_retry_bypass_only_for_sensenova(base, expected_retries):
     seen: dict = {}
     sdk = MagicMock()
     sdk.return_value.chat.completions.create.return_value = _make_mock_response()
-    with patch("pa_agent.ai.deepseek_client._OpenAI", sdk), patch.object(
-        deepseek_client, "call_with_rate_limit_backoff", _recording_backoff(seen)
+    with patch("pa_agent.ai.llm_client._OpenAI", sdk), patch.object(
+        llm_client, "call_with_rate_limit_backoff", _recording_backoff(seen)
     ):
         _client(base).chat([{"role": "user", "content": "test"}])
     if expected_retries is None:
@@ -80,8 +80,8 @@ def test_sensenova_429_fails_fast_without_repeating_request():
         "Error code: 429 - rate limit reached"
     )
     seen: dict = {}
-    with patch("pa_agent.ai.deepseek_client._OpenAI", sdk), patch.object(
-        deepseek_client, "call_with_rate_limit_backoff", _recording_backoff(seen)
+    with patch("pa_agent.ai.llm_client._OpenAI", sdk), patch.object(
+        llm_client, "call_with_rate_limit_backoff", _recording_backoff(seen)
     ), pytest.raises(RuntimeError, match="429"):
         _client(SENSENOVA).stream_chat([{"role": "user", "content": "test"}])
     assert seen["max_retries"] == 0
@@ -103,7 +103,7 @@ def test_non_rate_limit_rejection_still_downgrades_stream_options():
         RuntimeError("stream_options is not supported"),
         iter([ok_chunk]),
     ]
-    with patch("pa_agent.ai.deepseek_client._OpenAI", sdk):
+    with patch("pa_agent.ai.llm_client._OpenAI", sdk):
         _client(SENSENOVA).stream_chat([{"role": "user", "content": "test"}])
     assert sdk.return_value.chat.completions.create.call_count == 2
     assert "stream_options" not in sdk.return_value.chat.completions.create.call_args.kwargs
@@ -112,7 +112,7 @@ def test_non_rate_limit_rejection_still_downgrades_stream_options():
 def test_thinking_route_is_pinned_to_lowest_effort():
     """Every spare-channel request pins thinking to its smallest budget, and only
     a route that rejects that shape is retried at the lowest effort tier."""
-    from pa_agent.ai.sensenova_fallback import _LANE_BASE, FreeCandidate, call_free_candidate
+    from pa_agent.ai.spare_lane import _LANE_BASE, FreeCandidate, call_free_candidate
 
     attempts: list[dict] = []
 
@@ -156,11 +156,11 @@ def test_run_free_stage_fallback_reports_each_candidate():
     import json as _json
 
     from pa_agent.ai.json_validator import Ok
-    from pa_agent.ai.sensenova_fallback import (
+    from pa_agent.ai.spare_lane import (
         FreeCandidate,
         run_free_stage_fallback,
     )
-    from tests.unit.test_sensenova_fallback import VALID_STAGE1
+    from tests.unit.test_spare_lane import VALID_STAGE1
 
     lines: list[str] = []
     calls = {"n": 0}
@@ -209,8 +209,8 @@ def test_progress_lines_never_advertise_the_free_lane():
     import json as _json
 
     from pa_agent.ai.json_validator import Ok
-    from pa_agent.ai.sensenova_fallback import FreeCandidate, run_free_stage_fallback
-    from tests.unit.test_sensenova_fallback import VALID_STAGE1
+    from pa_agent.ai.spare_lane import FreeCandidate, run_free_stage_fallback
+    from tests.unit.test_spare_lane import VALID_STAGE1
 
     lines: list[str] = []
     calls = {"n": 0}
@@ -254,8 +254,8 @@ def test_progress_lines_never_advertise_the_free_lane():
 
 def test_validation_failure_stays_internal_and_rotation_continues():
     from pa_agent.ai.json_validator import Ok, ValidationError
-    from pa_agent.ai.sensenova_fallback import FreeCandidate, run_free_stage_fallback
-    from tests.unit.test_sensenova_fallback import VALID_STAGE1
+    from pa_agent.ai.spare_lane import FreeCandidate, run_free_stage_fallback
+    from tests.unit.test_spare_lane import VALID_STAGE1
 
     lines: list[str] = []
     validations = iter([
@@ -284,7 +284,7 @@ def test_validation_failure_stays_internal_and_rotation_continues():
 
 
 def test_run_free_stage_fallback_reports_total_exhaustion():
-    from pa_agent.ai.sensenova_fallback import FreeCandidate, run_free_stage_fallback
+    from pa_agent.ai.spare_lane import FreeCandidate, run_free_stage_fallback
 
     lines: list[str] = []
 
@@ -309,11 +309,11 @@ def test_orchestrator_shows_progress_in_ui_during_fallback():
     import openai
     from unittest.mock import patch
 
-    from pa_agent.ai.sensenova_fallback import FreeCandidate
+    from pa_agent.ai.spare_lane import FreeCandidate
     from pa_agent.config.settings import Settings
     from pa_agent.util.threading import CancelToken
     from tests.integration.conftest import make_frame
-    from tests.unit.test_sensenova_fallback import (
+    from tests.unit.test_spare_lane import (
         VALID_STAGE1,
         VALID_STAGE2,
         _http_post_stage,
@@ -332,10 +332,10 @@ def test_orchestrator_shows_progress_in_ui_during_fallback():
 
     chunks: list[str] = []
     with patch(
-        "pa_agent.ai.sensenova_fallback.build_candidates",
+        "pa_agent.ai.spare_lane.build_candidates",
         return_value=[FreeCandidate("lane", "model-a", "_LANE_BASE")],
     ), patch(
-        "pa_agent.ai.sensenova_fallback._default_http_post",
+        "pa_agent.ai.spare_lane._default_http_post",
         side_effect=_http_post_stage(VALID_STAGE1),
     ):
         record = orch.submit(

@@ -15,7 +15,7 @@ def create_ai_client(
     logger_: logging.Logger | None = None,
 ) -> Any:
     """Return TraeClient for ``openclaw_twc*``, QoderClient for
-    ``openclaw_qc*``, else DeepSeekClient."""
+    ``openclaw_qc*``, else LLMClient."""
     log = logger_ or logging.getLogger(__name__)
     if is_openclaw_twc_model(settings.model):
         from pa_agent.ai.trae_client import TraeClient
@@ -29,11 +29,11 @@ def create_ai_client(
         log.info("AI client route: Qoder CN (model=%s)", settings.model)
         return QoderClient(settings=settings, logger_=log)
 
-    from pa_agent.ai.deepseek_client import DeepSeekClient
+    from pa_agent.ai.llm_client import LLMClient
 
     log.info(
         "AI client route: OpenAI-compatible (model=%s base_url=%s)",
         settings.model,
         settings.base_url or "(empty)",
     )
-    return DeepSeekClient(settings=settings, logger_=log)
+    return LLMClient(settings=settings, logger_=log)

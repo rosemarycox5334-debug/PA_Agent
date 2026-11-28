@@ -8,7 +8,7 @@ from pa_agent.ai.json_validator import JsonValidator, Ok
 from pa_agent.ai.decision_display import reconcile_lite_decision
 from pa_agent.util.trade_metrics import validate_order_trade_metrics
 from tests.integration.conftest import make_frame
-from tests.unit.test_glm_flash_lite import payload
+from tests.unit.test_lite_contract import payload
 
 
 def _rr_failing_plan() -> dict:
@@ -28,7 +28,7 @@ def test_plan_really_fails_standard_metrics():
 
 def test_lite_route_keeps_trade_plan():
     p = _rr_failing_plan()
-    result = JsonValidator().validate("stage2", json.dumps(p), glm_flash_lite=True,
+    result = JsonValidator().validate("stage2", json.dumps(p), lite_contract=True,
         kline_frame=make_frame())
     assert isinstance(result, Ok), result
     d = result.obj["decision"]
@@ -47,14 +47,14 @@ def test_geometry_and_finiteness_still_required():
         p = payload()
         p["decision"].update(order_type="限价单", order_direction="做多", entry_price=4043.17,
             stop_loss_price=bad, take_profit_price=4050.0, take_profit_price_2=None)
-        result = JsonValidator().validate("stage2", json.dumps(p), glm_flash_lite=True,
+        result = JsonValidator().validate("stage2", json.dumps(p), lite_contract=True,
             kline_frame=make_frame())
         assert isinstance(result, Ok), result
         assert result.obj["decision"]["order_type"] == "不下单"
     p = payload()
     p["decision"].update(order_type="限价单", order_direction="做多", entry_price=4000,
         stop_loss_price=4010, take_profit_price=4050.0, take_profit_price_2=None)
-    result = JsonValidator().validate("stage2", json.dumps(p), glm_flash_lite=True,
+    result = JsonValidator().validate("stage2", json.dumps(p), lite_contract=True,
         kline_frame=make_frame())
     assert result.obj["decision"]["order_type"] == "不下单"
 
@@ -74,7 +74,7 @@ def test_missing_tp1_is_filled_with_1r_instead_of_rejected():
     p["decision"].update(order_type="限价单", order_direction="做空", entry_price=4027.545,
         stop_loss_price=4030.59, take_profit_price=None, take_profit_price_2=None,
         reasoning="从K1的收盘价4026.235可以看出，选择做空，止损4030.59，但未设置具体止盈价。")
-    result = JsonValidator().validate("stage2", json.dumps(p), glm_flash_lite=True,
+    result = JsonValidator().validate("stage2", json.dumps(p), lite_contract=True,
         kline_frame=make_frame())
     assert isinstance(result, Ok), result
     d = result.obj["decision"]
@@ -92,7 +92,7 @@ def test_missing_tp1_without_valid_stop_still_rejected():
     p = payload()
     p["decision"].update(order_type="限价单", order_direction="做多", entry_price=4027.545,
         stop_loss_price=None, take_profit_price=None, take_profit_price_2=None)
-    result = JsonValidator().validate("stage2", json.dumps(p), glm_flash_lite=True,
+    result = JsonValidator().validate("stage2", json.dumps(p), lite_contract=True,
         kline_frame=make_frame())
     assert isinstance(result, Ok), result
     assert result.obj["decision"]["order_type"] == "不下单"
