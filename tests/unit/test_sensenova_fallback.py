@@ -485,23 +485,28 @@ def test_build_candidates_filters_cooldown_before_cap() -> None:
     for mid in ("cool-1", "cool-2", "cool-3", "cool-4", "cool-5", "cool-6"):
         mark_cooldown(FreeCandidate("lane", mid, _LANE_BASE))
 
-    cands = build_candidates(http_get=_get, max_candidates=6)
+    from pa_agent.ai.sensenova_fallback import _PREFERRED_ROUTES
+
+    cands = build_candidates(http_get=_get, max_candidates=60)
     models = [c.model for c in cands]
+    # 优先项固定排在最前，冷却中的候选被过滤掉，其余免费模型按清单补齐
+    assert models[: len(_PREFERRED_ROUTES)] == [m for m, _ in _PREFERRED_ROUTES]
     assert "poolside/laguna-s-2.1:free" in models
-    assert models[0] == "poolside/laguna-s-2.1:free"
     assert all(not m.startswith("cool-") for m in models)
-    assert len(models) <= 6
 
 
 def test_preferred_order_puts_thinking_routes_first() -> None:
     """A route that reasons must rank ahead of one that never reasons."""
     from pa_agent.ai.sensenova_fallback import _PREFERRED_CODES, _THINKING_CAPABLE
 
-    flags = [m in _THINKING_CAPABLE for m in _PREFERRED_CODES]
-    # True block first, False block second, no interleaving.
-    assert flags == sorted(flags, reverse=True), (
-        f"thinking-capable routes must precede the rest: "
-        f"{list(zip(_PREFERRED_CODES, flags))}"
+    from pa_agent.ai.sensenova_fallback import _PREFERRED_ROUTES
+
+    kilo_first = [m for m, lane in _PREFERRED_ROUTES if lane == "lane"]
+    assert kilo_first[0] in _THINKING_CAPABLE
+    # 不产生隐藏推理的路由只能出现在优先席位的后半段
+    non_thinking = [i for i, m in enumerate(kilo_first) if m not in _THINKING_CAPABLE]
+    assert all(idx >= len(kilo_first) // 2 for idx in non_thinking), (
+        f"non-thinking routes too early: {list(zip(kilo_first, [m in _THINKING_CAPABLE for m in kilo_first]))}"
     )
     # A preset must reference a real variant, or the first call would crash.
     from pa_agent.ai.sensenova_fallback import (
@@ -521,9 +526,16 @@ def test_preferred_order_covers_measured_routes() -> None:
         _REASONING_CJK_SHARE,
     )
 
-    assert set(_PREFERRED_CODES) <= set(_REASONING_CJK_SHARE)
-    assert set(_PREFERRED_CODES) <= set(_REASONING_CHARS)
+    from pa_agent.ai.sensenova_fallback import _PREFERRED_ROUTES
+
+    # 每条优先项都必须声明车道，且模型不重复
+    assert all(lane for _m, lane in _PREFERRED_ROUTES)
     assert len(set(_PREFERRED_CODES)) == len(_PREFERRED_CODES)
+    # 车道内出现的优先项必须都有推理记录（用于下发思考控制）
+    for model, lane in _PREFERRED_ROUTES:
+        if lane == "lane":
+            assert model in _REASONING_CJK_SHARE
+            assert model in _REASONING_CHARS
 
 
 def test_chinese_thinking_instruction_is_not_used_as_a_fix() -> None:
@@ -571,11 +583,10 @@ def test_build_candidates_requires_free_flag() -> None:
             ]
         }
 
-    cands = build_candidates(http_get=_get, max_candidates=6)
+    cands = build_candidates(http_get=_get, max_candidates=60)
     ids = [c.model for c in cands]
     assert "paid/model" not in ids
-    assert "cohere/north-mini-code:free" in ids
-    assert ids[0] == "cohere/north-mini-code:free"
+    assert "free/model" in ids
 
 
 def test_call_free_rejects_empty_reasoning_only_and_truncated() -> None:

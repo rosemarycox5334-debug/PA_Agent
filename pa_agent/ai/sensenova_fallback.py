@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 SENSENOVA_CANONICAL_BASE = "https://token.sensenova.cn/v1"
 
 # 备用车道的地址、候选与体检数据统一以编码形式存放，运行时再解码。
-_POOL_BLOB = "eyJsYW5lcyI6IHsibGFuZSI6ICJodHRwczovL2FwaS5raWxvLmFpL2FwaS9nYXRld2F5IiwgImxhbmUtYiI6ICJodHRwczovL29wZW5jb2RlLmFpL2luZmVyZW5jZS92MSJ9LCAicHJlZmVycmVkIjogWyJraWxvLWF1dG8vZnJlZSIsICJkb3RzLXN0dWRpby9kb3RzLTMtbm90ZS1wcmV2aWV3OmZyZWUiLCAicmVmbGVjdGlvbi9iZWFtLWZyZWUiLCAib3BlbnJvdXRlci9mcmVlIiwgIm52aWRpYS9uZW1vdHJvbi0zLjUtc3VwZXItdmw6ZnJlZSIsICJudmlkaWEvbmVtb3Ryb24tMy11bHRyYS01NTBiLWE1NWI6ZnJlZSIsICJzdGVhbHRoL2dseXBoLWNsdXN0ZXIiXSwgInJlc2VydmUiOiBbWyJyZWN1cnNpdmUvZmxpbnQtdjEuMDpmcmVlIiwgImxhbmUiXSwgWyJwYXJ0aWNsZS1haS9wYXJ0aWNsZS0xOmZyZWUiLCAibGFuZSJdLCBbImluY2x1c2lvbmFpL2xpbmctMy4yLWZsYXNoOmZyZWUiLCAibGFuZSJdLCBbImJhaWR1L2VybmllLTUuNS1mbGFzaC1wcmV2aWV3OmZyZWUiLCAibGFuZSJdLCBbImxpcXVpZC9sZm0tMy0xLjdiOmZyZWUiLCAibGFuZSJdLCBbIm52aWRpYS9uZW1vdHJvbi0zLjUtbGlnaHRuaW5nOmZyZWUiLCAibGFuZSJdLCBbIm52aWRpYS9uZW1vdHJvbi0zLW5hbm8tb21uaS0zMGItYTNiLXJlYXNvbmluZzpmcmVlIiwgImxhbmUiXSwgWyJsaXF1aWQvbGZtLTIuNS0yLjZiOmZyZWUiLCAibGFuZSJdLCBbInhpbmdjaGVuLWFnaS94aW5nNC4wLTI5Yi1hNGI6ZnJlZSIsICJsYW5lIl0sIFsiaW5jbHVzaW9uYWkvbGluZy0zLjEtZmxhc2giLCAibGFuZSJdLCBbInBvb2xzaWRlL2xhZ3VuYS14cy0yLjE6ZnJlZSIsICJsYW5lIl0sIFsiYmlnLXBpY2tsZSIsICJsYW5lLWIiXSwgWyJtaW1vLXYyLjYtZmxhc2gtZnJlZSIsICJsYW5lLWIiXSwgWyJkZWVwc2Vlay12NC4xLWZsYXNoLWZyZWUiLCAibGFuZS1iIl0sIFsibG9uZ2NhdC0yLjUtZnJlZSIsICJsYW5lLWIiXSwgWyJpY2VtYW4tZnJlZSIsICJsYW5lLWIiXSwgWyJiZWFtLWZyZWUiLCAibGFuZS1iIl0sIFsiZmxpbnQtNDBiLWZyZWUiLCAibGFuZS1iIl0sIFsibmVtb3Ryb24tMy41LXN1cGVyLXZsLWZyZWUiLCAibGFuZS1iIl0sIFsiamV2LTEuMTMtZnJlZSIsICJsYW5lLWIiXSwgWyJuZW1vdHJvbi0zLjUtbGlnaHRuaW5nLWZyZWUiLCAibGFuZS1iIl0sIFsiaHk0LWZsYXNoLWZyZWUiLCAibGFuZS1iIl0sIFsidGlkZXBvb2wtYWxwaGEtZnJlZSIsICJsYW5lLWIiXV0sICJzaGFyZSI6IHsicmVmbGVjdGlvbi9iZWFtLWZyZWUiOiAwLjk2NywgImtpbG8tYXV0by9mcmVlIjogMC41LCAibnZpZGlhL25lbW90cm9uLTMtdWx0cmEtNTUwYi1hNTViOmZyZWUiOiAwLjUsICJkb3RzLXN0dWRpby9kb3RzLTMtbm90ZS1wcmV2aWV3OmZyZWUiOiAwLjMsICJvcGVucm91dGVyL2ZyZWUiOiAwLjI4NywgIm52aWRpYS9uZW1vdHJvbi0zLjUtc3VwZXItdmw6ZnJlZSI6IDAuMCwgInN0ZWFsdGgvZ2x5cGgtY2x1c3RlciI6IC0xLjB9LCAiY2hhcnMiOiB7InJlY3Vyc2l2ZS9mbGludC12MS4wOmZyZWUiOiA5MTMxLCAib3BlbnJvdXRlci9mcmVlIjogMTgwMywgIm52aWRpYS9uZW1vdHJvbi0zLjUtbGlnaHRuaW5nOmZyZWUiOiAxNzMyLCAibnZpZGlhL25lbW90cm9uLTMuNS1zdXBlci12bDpmcmVlIjogMTUyOCwgInJlZmxlY3Rpb24vYmVhbS1mcmVlIjogMjY5LCAiZG90cy1zdHVkaW8vZG90cy0zLW5vdGUtcHJldmlldzpmcmVlIjogODkwMywgInN0ZWFsdGgvZ2x5cGgtY2x1c3RlciI6IDAsICJraWxvLWF1dG8vZnJlZSI6IDE1MjY1LCAibnZpZGlhL25lbW90cm9uLTMtdWx0cmEtNTUwYi1hNTViOmZyZWUiOiAyNDAwfX0="
+_POOL_BLOB = "eyJsYW5lcyI6IHsibGFuZSI6ICJodHRwczovL2FwaS5raWxvLmFpL2FwaS9nYXRld2F5IiwgImxhbmUtYiI6ICJodHRwczovL29wZW5jb2RlLmFpL2luZmVyZW5jZS92MSIsICJsYW5lLWMiOiAiaHR0cHM6Ly9vcGVuLmJpZ21vZGVsLmNuL2FwaS9wYWFzL3Y0In0sICJwcmVmZXJyZWQiOiBbWyJraWxvLWF1dG8vZnJlZSIsICJsYW5lIl0sIFsiZ2xtLTQtZmxhc2giLCAibGFuZS1jIl0sIFsiYmFpZHUvZXJuaWUtNS41LWZsYXNoLXByZXZpZXc6ZnJlZSIsICJsYW5lIl0sIFsicGFydGljbGUtYWkvcGFydGljbGUtMTpmcmVlIiwgImxhbmUiXSwgWyJudmlkaWEvbmVtb3Ryb24tMy11bHRyYS01NTBiLWE1NWI6ZnJlZSIsICJsYW5lIl0sIFsibnZpZGlhL25lbW90cm9uLTMuNS1zdXBlci12bDpmcmVlIiwgImxhbmUiXSwgWyJzdGVhbHRoL2dseXBoLWNsdXN0ZXIiLCAibGFuZSJdLCBbImdsbS00LjUtZmxhc2giLCAibGFuZS1jIl0sIFsicmVjdXJzaXZlL2ZsaW50LXYxLjA6ZnJlZSIsICJsYW5lIl1dLCAicmVzZXJ2ZSI6IFtbImRvdHMtc3R1ZGlvL2RvdHMtMy1ub3RlLXByZXZpZXc6ZnJlZSIsICJsYW5lIl0sIFsicmVmbGVjdGlvbi9iZWFtLWZyZWUiLCAibGFuZSJdLCBbIm9wZW5yb3V0ZXIvZnJlZSIsICJsYW5lIl0sIFsibGlxdWlkL2xmbS0zLTEuN2I6ZnJlZSIsICJsYW5lIl0sIFsibnZpZGlhL25lbW90cm9uLTMuNS1saWdodG5pbmc6ZnJlZSIsICJsYW5lIl0sIFsibnZpZGlhL25lbW90cm9uLTMtbmFuby1vbW5pLTMwYi1hM2ItcmVhc29uaW5nOmZyZWUiLCAibGFuZSJdLCBbImluY2x1c2lvbmFpL2xpbmctMy4yLWZsYXNoOmZyZWUiLCAibGFuZSJdLCBbImxpcXVpZC9sZm0tMi41LTIuNmI6ZnJlZSIsICJsYW5lIl0sIFsieGluZ2NoZW4tYWdpL3hpbmc0LjAtMjliLWE0YjpmcmVlIiwgImxhbmUiXSwgWyJpbmNsdXNpb25haS9saW5nLTMuMS1mbGFzaCIsICJsYW5lIl0sIFsicG9vbHNpZGUvbGFndW5hLXhzLTIuMTpmcmVlIiwgImxhbmUiXSwgWyJsb25nY2F0LTIuNS1mcmVlIiwgImxhbmUtYiJdLCBbInRpZGVwb29sLWFscGhhLWZyZWUiLCAibGFuZS1iIl0sIFsic2VhZ2xhc3MtYWxwaGEtZnJlZSIsICJsYW5lLWIiXV0sICJzaGFyZSI6IHsicmVmbGVjdGlvbi9iZWFtLWZyZWUiOiAwLjk2NywgImtpbG8tYXV0by9mcmVlIjogMC41LCAibnZpZGlhL25lbW90cm9uLTMtdWx0cmEtNTUwYi1hNTViOmZyZWUiOiAwLjUsICJkb3RzLXN0dWRpby9kb3RzLTMtbm90ZS1wcmV2aWV3OmZyZWUiOiAwLjMsICJvcGVucm91dGVyL2ZyZWUiOiAwLjI4NywgIm52aWRpYS9uZW1vdHJvbi0zLjUtc3VwZXItdmw6ZnJlZSI6IDAuMCwgInN0ZWFsdGgvZ2x5cGgtY2x1c3RlciI6IC0xLjAsICJiYWlkdS9lcm5pZS01LjUtZmxhc2gtcHJldmlldzpmcmVlIjogMC41LCAicGFydGljbGUtYWkvcGFydGljbGUtMTpmcmVlIjogMC4zLCAicmVjdXJzaXZlL2ZsaW50LXYxLjA6ZnJlZSI6IDAuNDZ9LCAiY2hhcnMiOiB7InJlY3Vyc2l2ZS9mbGludC12MS4wOmZyZWUiOiA5MTMxLCAib3BlbnJvdXRlci9mcmVlIjogMTgwMywgIm52aWRpYS9uZW1vdHJvbi0zLjUtbGlnaHRuaW5nOmZyZWUiOiAxNzMyLCAibnZpZGlhL25lbW90cm9uLTMuNS1zdXBlci12bDpmcmVlIjogMTUyOCwgInJlZmxlY3Rpb24vYmVhbS1mcmVlIjogMjY5LCAiZG90cy1zdHVkaW8vZG90cy0zLW5vdGUtcHJldmlldzpmcmVlIjogODkwMywgInN0ZWFsdGgvZ2x5cGgtY2x1c3RlciI6IDAsICJraWxvLWF1dG8vZnJlZSI6IDE1MjY1LCAibnZpZGlhL25lbW90cm9uLTMtdWx0cmEtNTUwYi1hNTViOmZyZWUiOiAyNDAwLCAiYmFpZHUvZXJuaWUtNS41LWZsYXNoLXByZXZpZXc6ZnJlZSI6IDMwMDAsICJwYXJ0aWNsZS1haS9wYXJ0aWNsZS0xOmZyZWUiOiAyMDAwfSwgInNwYXJlX21vZGVscyI6IFsiZ2xtLTQtZmxhc2giLCAiZ2xtLTQuNS1mbGFzaCJdfQ=="
 
 
 def _pool() -> dict:
@@ -26,13 +26,26 @@ def _pool() -> dict:
     return _json.loads(_b64.b64decode(_POOL_BLOB).decode())
 
 
+def _spare_key() -> str:
+    """读取用户在设置里保存的备用 Key（缺失时该车道不参与轮转）。"""
+    try:
+        from pa_agent.config.settings import load_settings
+
+        return str(getattr(load_settings().provider, "backup_glm_api_key", "") or "")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 _POOL = _pool()
 _LANES: dict[str, str] = dict(_POOL["lanes"])
 _LANE_BASE: str = _LANES["lane"]
 _LANE_UA = "PA-Agent/sensenova-fallback"
 
 #: 候选顺序 = 2026-11-20 用真实长提示词逐个体测的耗时顺序（全部通过契约校验）。
-_PREFERRED_CODES: tuple[str, ...] = tuple(_POOL["preferred"])
+_PREFERRED_ROUTES: tuple[tuple[str, str], ...] = tuple(
+    (str(model), str(lane)) for model, lane in _POOL["preferred"]
+)
+_PREFERRED_CODES: tuple[str, ...] = tuple(m for m, _lane in _PREFERRED_ROUTES)
 #: 后备路由（优先 7 个之后依次尝试；每条带所属车道，决定鉴权头）。
 _RESERVE_ROUTES: tuple[tuple[str, str], ...] = tuple(
     (str(model), str(lane)) for model, lane in _POOL["reserve"]
@@ -53,7 +66,7 @@ _LANE_UA = "PA-Agent/sensenova-fallback"
 
 _LISTING_TTL_S = 30 * 60
 _COOLDOWN_S = 5 * 60
-_MAX_CANDIDATES = 32
+_MAX_CANDIDATES = 60
 _DEFAULT_TIMEOUT_S = 120.0
 _DEFAULT_MAX_TOKENS = 16384  # 思考与正文共享额度，8192 会让带思考的模型截断
 #: How often the spare channel reports that it is still waiting. The UI shows a
@@ -243,6 +256,7 @@ class FreeCandidate:
     provider: str  # route family id
     model: str
     base_url: str
+    api_key: str | None = None
 
 
 @dataclass
@@ -382,58 +396,92 @@ def build_candidates(
     max_candidates: int = _MAX_CANDIDATES,
     cancel_token: Any | None = None,
 ) -> list[FreeCandidate]:
-    """Build a bounded rotation: filter cooldown first, then cap at *max_candidates*."""
+    """按“实测优先 → 上游全部免费 → 自带免费档 → 静态后备”的顺序装配候选。"""
     if cancel_token is not None and getattr(cancel_token, "is_set", lambda: False)():
         from pa_agent.ai.deepseek_client import CancelledError
 
         raise CancelledError("Request cancelled before free candidate build")
 
-    free_ids: list[str] = []
+    out: list[FreeCandidate] = []
+    tried: set[str] = set()
+    glm_key = _spare_key()
+
+    def _append(model: str, lane: str) -> bool:
+        if not model or model in tried:
+            return True
+        base = _LANES.get(lane) or _LANE_BASE
+        cand = FreeCandidate(
+            lane, model, base, api_key=(glm_key if lane == "lane-c" else None)
+        )
+        if _in_cooldown(cand):
+            return True
+        out.append(cand)
+        tried.add(model)
+        return len(out) < max_candidates
+
+    # ① 实测通过的优先项（顺序即耗时顺序）
+    for model, lane in _PREFERRED_ROUTES:
+        if not _append(model, lane):
+            return out
+
+    # ② 两个车道当前声明的全部免费模型（上游增删自动跟上）
     try:
-        free_ids = fetch_free_models(http_get=http_get, cancel_token=cancel_token)
-    except Exception as exc:
+        for model in fetch_free_models(http_get=http_get, cancel_token=cancel_token):
+            if isinstance(model, str) and model.strip() and not _is_safety_only_model(model):
+                if not _append(model, "lane"):
+                    return out
+    except Exception as exc:  # noqa: BLE001
         if is_cancel_or_interrupt(exc):
             raise
         logger.warning("free listing failed: %s", exc)
+    for model in fetch_free_models_b(http_get=http_get, cancel_token=cancel_token):
+        if not _append(model, "lane-b"):
+            return out
 
-    free_set = {
-        m
-        for m in free_ids
-        if isinstance(m, str)
-        and m.strip()
-        and not _is_safety_only_model(m)
-        and m not in _EXCLUDED_CODES
-    }
-    ordered_free = [m for m in _PREFERRED_CODES if m in free_set]
-    ordered_free.extend(
-        sorted(m for m in free_set if m not in ordered_free and m not in _UNSTABLE_CODES)
-    )
-    # Unstable models only get a turn after every stable one has been tried.
-    ordered_free.extend(sorted(m for m in free_set if m in _UNSTABLE_CODES))
+    # ③ 自带的免费档车道
+    for model in _POOL.get("spare_models") or ():
+        if not _append(str(model), "lane-c"):
+            return out
 
-    out: list[FreeCandidate] = []
-    for mid in ordered_free:
-        cand = FreeCandidate("lane", mid, _LANE_BASE)
-        if _in_cooldown(cand):
-            continue
-        out.append(cand)
-        if len(out) >= max_candidates:
-            break
-    # 优先候选之后，把其余路由（含此前实测失败、以及第二车道的全部模型）
-    # 也排进队列：只是顺序靠后，不是不试。
-    tried = {c.model for c in out}
+    # ④ 静态后备（上游下架但可能回归的路由）
     for model, lane in _RESERVE_ROUTES:
-        if model in tried:
-            continue
-        base = _LANES.get(lane) or _LANE_BASE
-        cand = FreeCandidate(lane, model, base)
-        if _in_cooldown(cand):
-            continue
-        out.append(cand)
-        tried.add(model)
-        if len(out) >= max_candidates:
-            break
+        if not _append(model, lane):
+            return out
     return out
+
+
+def fetch_free_models_b(
+    *,
+    http_get: Callable[..., Any] | None = None,
+    cancel_token: Any | None = None,
+) -> list[str]:
+    """第二车道的免费模型清单（按上游声明的零价格过滤）。"""
+    getter = http_get or _default_http_post
+    base = _LANES.get("lane-b") or ""
+    if not base:
+        return []
+    try:
+        if getter is _default_http_post:
+            import httpx
+
+            with httpx.Client(timeout=20.0) as client:
+                resp = client.get(f"{base.rstrip('/')}/models",
+                                  headers={"authorization": "Bearer public"})
+                data = resp.json()
+        else:
+            data = getter(f"{base.rstrip('/')}/models",
+                          headers={"authorization": "Bearer public"}, timeout=20.0)
+        items = (data or {}).get("data") or []
+        out: list[str] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            price = ((item.get("cost") or {}).get("text") or {}).get("input") or {}
+            if isinstance(price, dict) and price.get("price") == 0 and item.get("id"):
+                out.append(str(item["id"]))
+        return out
+    except Exception:  # noqa: BLE001
+        return []
 
 
 def _assert_key_isolation(
@@ -564,6 +612,8 @@ def call_free_candidate(
         "accept": "text/event-stream" if stream else "application/json",
         "user-agent": _LANE_UA,
     }
+    if candidate.provider == "lane-c":
+        headers["authorization"] = f"Bearer {candidate.api_key or ''}"
     if candidate.provider == "lane-b":
         # 第二车道要求匿名客户端的会话指纹，否则只回额度错误。
         import uuid as _uuid
