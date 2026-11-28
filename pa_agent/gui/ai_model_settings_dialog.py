@@ -195,24 +195,24 @@ class AIModelSettingsDialog(QDialog):
 
     def _refresh_glm_key_row(self) -> None:
         """GLM 备用 Key 在主通道为 SenseNova 或火山方舟时显示。"""
-        from pa_agent.ai.glm_backup import is_glm_backup_eligible
+        from pa_agent.ai.glm_backup import is_backup_eligible
 
-        visible = is_glm_backup_eligible(self._base_url_edit.text().strip())
+        visible = is_backup_eligible(self._base_url_edit.text().strip())
         self._glm_key_label.setVisible(visible)
         self._glm_key_edit.setVisible(visible)
 
     def _apply_glm_backup_key(self, p: Any) -> None:
         """保存 GLM Key，并同步维护 fallbacks 里的 glm-4-flash 条目。"""
-        from pa_agent.ai.glm_backup import GLM_BASE_URL, GLM_MODEL, ensure_glm_fallback
+        from pa_agent.ai.glm_backup import BACKUP_BASE_URL, BACKUP_MODEL, ensure_backup_fallback
 
         p.backup_glm_api_key = self._glm_key_edit.text().strip()
         if p.backup_glm_api_key:
-            ensure_glm_fallback(p)
+            ensure_backup_fallback(p)
             return
         p.fallbacks = [
             fb for fb in (getattr(p, "fallbacks", None) or [])
-            if not (str(getattr(fb, "model", "")) == GLM_MODEL
-                    and str(getattr(fb, "base_url", "")) == GLM_BASE_URL)
+            if not (str(getattr(fb, "model", "")) == BACKUP_MODEL
+                    and str(getattr(fb, "base_url", "")) == BACKUP_BASE_URL)
         ]
 
     # ── 辅助 ──────────────────────────────────────────────────────────────────

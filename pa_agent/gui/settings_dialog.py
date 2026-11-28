@@ -482,16 +482,16 @@ class SettingsDialog(QDialog):
 
         p.backup_glm_api_key = self._glm_key_edit.text().strip()
         if p.backup_glm_api_key:
-            from pa_agent.ai.glm_backup import ensure_glm_fallback
+            from pa_agent.ai.glm_backup import ensure_backup_fallback
 
-            ensure_glm_fallback(p)
+            ensure_backup_fallback(p)
         elif str(getattr(p, "base_url", "")).startswith("https://token.sensenova.cn"):
-            from pa_agent.ai.glm_backup import GLM_BASE_URL, GLM_MODEL
+            from pa_agent.ai.glm_backup import BACKUP_BASE_URL, BACKUP_MODEL
 
             p.fallbacks = [
                 fb for fb in (getattr(p, "fallbacks", None) or [])
-                if not (str(getattr(fb, "model", "")) == GLM_MODEL
-                        and str(getattr(fb, "base_url", "")) == GLM_BASE_URL)
+                if not (str(getattr(fb, "model", "")) == BACKUP_MODEL
+                        and str(getattr(fb, "base_url", "")) == BACKUP_BASE_URL)
             ]
 
         p.thinking = self._thinking_check.isChecked()
@@ -521,9 +521,9 @@ class SettingsDialog(QDialog):
 
     def _refresh_glm_key_row(self) -> None:
         """Show the GLM backup key row for SenseNova or Ark primary gateways."""
-        from pa_agent.ai.glm_backup import is_glm_backup_eligible
+        from pa_agent.ai.glm_backup import is_backup_eligible
 
-        visible = is_glm_backup_eligible(self._base_url_edit.text().strip())
+        visible = is_backup_eligible(self._base_url_edit.text().strip())
         self._glm_key_label.setVisible(visible)
         self._glm_key_edit.setVisible(visible)
 

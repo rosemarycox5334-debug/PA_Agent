@@ -10,9 +10,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from pa_agent.ai.ark_gateway import ARK_BASE_URL, ensure_ark_fallbacks
+from pa_agent.ai.ark_gateway import GATEWAY_BASE_URL, ensure_gateway_fallbacks
 from pa_agent.ai.deepseek_client import AIReply, AIUsage
-from pa_agent.ai.glm_backup import GLM_BASE_URL, GLM_MODEL, ensure_glm_fallback
+from pa_agent.ai.glm_backup import BACKUP_BASE_URL, BACKUP_MODEL, ensure_backup_fallback
 from pa_agent.config.settings import AIProviderSettings, Settings
 from pa_agent.orchestrator.two_stage import TwoStageOrchestrator
 from pa_agent.util.threading import CancelToken
@@ -40,12 +40,12 @@ def _build(provider: AIProviderSettings, *, client_side_effect=None):
 
 
 def _ark_provider(with_glm: bool = True) -> AIProviderSettings:
-    p = AIProviderSettings(model="deepseek-flash", base_url=ARK_BASE_URL, api_key="ark-key",
+    p = AIProviderSettings(model="deepseek-flash", base_url=GATEWAY_BASE_URL, api_key="ark-key",
                            thinking=True, reasoning_effort="low")
     if with_glm:
         p.backup_glm_api_key = "glm-key"
-    ensure_ark_fallbacks(p)
-    ensure_glm_fallback(p)
+    ensure_gateway_fallbacks(p)
+    ensure_backup_fallback(p)
     return p
 
 
@@ -88,7 +88,7 @@ def test_ark_primary_used_after_backup_fails():
     reply = _call(orch, free_lane=free_lane, state={"tried": False})
     assert reply is not None
     assert client.stream_chat.call_count == 1
-    assert orch._provider().base_url == ARK_BASE_URL
+    assert orch._provider().base_url == GATEWAY_BASE_URL
 
 
 def test_ark_pool_exhausted_then_glm():
@@ -102,8 +102,8 @@ def test_ark_pool_exhausted_then_glm():
     with pytest.raises(Exception):
         _call(orch, free_lane=free_lane, state={"tried": False})
     # 方舟 12 个候选都试过之后才切 GLM
-    assert orch._provider().base_url == GLM_BASE_URL
-    assert orch._provider().model == GLM_MODEL
+    assert orch._provider().base_url == BACKUP_BASE_URL
+    assert orch._provider().model == BACKUP_MODEL
 
 
 def test_account_overdue_skips_ark_pool_after_free_fails():
@@ -124,7 +124,7 @@ def test_account_overdue_skips_ark_pool_after_free_fails():
         _call(orch, free_lane=free_lane, state={"tried": False})
     assert calls == ["free"]                      # 备用链路先试且只一次
     assert client.stream_chat.call_count == 1     # 只发了一次方舟请求
-    assert orch._provider().base_url == GLM_BASE_URL
+    assert orch._provider().base_url == BACKUP_BASE_URL
 
 
 def test_ark_primary_used_when_backup_only_returns_local_fallback():
@@ -139,7 +139,7 @@ def test_ark_primary_used_when_backup_only_returns_local_fallback():
     reply = _call(orch, free_lane=free_lane, state={"tried": False})
     assert reply is not None
     assert client.stream_chat.call_count == 1     # 方舟主模型接管
-    assert orch._provider().base_url == ARK_BASE_URL
+    assert orch._provider().base_url == GATEWAY_BASE_URL
 
 
 def test_sensenova_unchanged():

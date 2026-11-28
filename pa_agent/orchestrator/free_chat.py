@@ -485,13 +485,13 @@ class FreeChatSession:
         if provider is None:
             return None
 
-        from pa_agent.ai.glm_backup import ensure_glm_fallback
+        from pa_agent.ai.glm_backup import ensure_backup_fallback
         from pa_agent.ai.sensenova_fallback import is_cancel_or_interrupt as _is_cancel
 
         try:
-            ensure_glm_fallback(provider)
+            ensure_backup_fallback(provider)
         except Exception:  # noqa: BLE001
-            logger.debug("free-chat ensure_glm_fallback failed", exc_info=True)
+            logger.debug("free-chat ensure_backup_fallback failed", exc_info=True)
 
         chain = list(getattr(provider, "fallbacks", []) or [])
         if not chain:

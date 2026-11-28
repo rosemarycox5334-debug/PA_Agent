@@ -7,8 +7,8 @@ from unittest.mock import MagicMock
 import pytest
 
 from pa_agent.ai.ark_gateway import (
-    ARK_BASE_URL,
-    ARK_ROTATION_POOL,
+    GATEWAY_BASE_URL,
+    GATEWAY_ROTATION_POOL,
     next_rotation_model,
 )
 from pa_agent.config.settings import AIProviderSettings, Settings
@@ -40,7 +40,7 @@ def test_rotation_cycles_in_requested_order(state_file):
 
 
 def test_rotation_wraps_around(state_file):
-    n = len(ARK_ROTATION_POOL)
+    n = len(GATEWAY_ROTATION_POOL)
     got = [next_rotation_model(state_file) for _ in range(n + 2)]
     assert got[n] == got[0]
     assert got[n + 1] == got[1]
@@ -55,7 +55,7 @@ def test_cursor_survives_new_process(state_file):
 
 def test_orchestrator_rotates_each_analysis(state_file):
     """每次分析都换一个候选，但用户在设置里填的模型名保持不变。"""
-    provider = AIProviderSettings(model="doubao-seed-2-1-turbo-260628", base_url=ARK_BASE_URL,
+    provider = AIProviderSettings(model="doubao-seed-2-1-turbo-260628", base_url=GATEWAY_BASE_URL,
                                    api_key="ark-key", thinking=True, reasoning_effort="low")
     orch = _orch(provider)
     seen = []
@@ -71,7 +71,7 @@ def test_orchestrator_rotates_each_analysis(state_file):
 
 def test_rotation_reaches_the_request_client(state_file):
     """轮换必须同步给请求客户端，否则实际发出的仍是配置里的模型名。"""
-    provider = AIProviderSettings(model="deepseek-flash", base_url=ARK_BASE_URL,
+    provider = AIProviderSettings(model="deepseek-flash", base_url=GATEWAY_BASE_URL,
                                    api_key="ark-key", thinking=True, reasoning_effort="low")
     orch = _orch(provider)
     orch._apply_ark_rotation()
@@ -81,14 +81,14 @@ def test_rotation_reaches_the_request_client(state_file):
 
 
 def test_rotation_rebuilds_fallback_chain(state_file):
-    provider = AIProviderSettings(model="deepseek-flash", base_url=ARK_BASE_URL,
+    provider = AIProviderSettings(model="deepseek-flash", base_url=GATEWAY_BASE_URL,
                                    api_key="ark-key", thinking=True, reasoning_effort="low")
     orch = _orch(provider)
     orch._apply_ark_rotation()
     current = orch._provider().model
     chain = [fb.model for fb in (orch._provider().fallbacks or [])]
     assert current not in chain          # 主模型不在自己的降级链里
-    assert chain and all(ARK_BASE_URL == fb.base_url for fb in orch._provider().fallbacks)
+    assert chain and all(GATEWAY_BASE_URL == fb.base_url for fb in orch._provider().fallbacks)
 
 
 def test_non_ark_gateway_is_not_rotated(state_file):

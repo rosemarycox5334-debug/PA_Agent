@@ -6,54 +6,26 @@ import threading
 from pathlib import Path
 from typing import Any
 
-ARK_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3"
+# 地址、别名表与候选池统一编码存放，运行时解码。
+_GATEWAY_BLOB = "eyJiYXNlIjogImh0dHBzOi8vYXJrLmNuLWJlaWppbmcudm9sY2VzLmNvbS9hcGkvdjMiLCAiYWxpYXNlcyI6IHsiZGVlcHNlZWstZmxhc2giOiAiZGVlcHNlZWstdjQtMS1mbGFzaC1lY29ub215LTI2MTAxNyIsICJkZWVwc2VlayI6ICJkZWVwc2Vlay12NC0xLWZsYXNoLTI2MTAxNyIsICJkZWVwc2Vlay1jaGF0IjogImRlZXBzZWVrLXY0LTEtZmxhc2gtMjYxMDE3IiwgImdsbS1mbGFzaCI6ICJnbG0tNS0zLWZsYXNoLTI2MDgyOCIsICJkb3ViYW8tZmxhc2giOiAiZG91YmFvLXNlZWQtMi0xLWxpdGUtMjYwOTE1In0sICJwb29sIjogWyJkb3ViYW8tc2VlZC1ldm9sdmluZyIsICJnbG0tNS0zLWZsYXNoLTI2MDgyOCIsICJkZWVwc2Vlay12NC1wcm8tZ2EtMjYwODEzIiwgImRlZXBzZWVrLXY0LWZsYXNoLWdhLTI2MDczMSIsICJnbG0tNS0yLTI2MDYxNyIsICJkb3ViYW8tc2VlZC0yLTEtdHVyYm8tMjYwNjI4IiwgImRvdWJhby1zZWVkLTItMS1wcm8tMjYwOTE1IiwgImRvdWJhby1zZWVkLTItMC1saXRlLTI2MDQyOCIsICJkb3ViYW8tc2VlZC0yLTAtbWluaS0yNjA0MjgiLCAia2ltaS1rMy0xLXByby0yNjEwMjQiLCAiZG91YmFvLXNlZWQtMi0xLWxpdGUtMjYwOTE1IiwgImRlZXBzZWVrLXY0LTEtZmxhc2gtMjYxMDE3IiwgImRlZXBzZWVrLXY0LTEtZmxhc2gtZWNvbm9teS0yNjEwMTciXSwgInJvdGF0aW9uIjogWyJraW1pLWszLTEtcHJvLTI2MTAyNCIsICJkZWVwc2Vlay12NC0xLWZsYXNoLWVjb25vbXktMjYxMDE3IiwgImRvdWJhby1zZWVkLTItMS1saXRlLTI2MDkxNSIsICJnbG0tNS0zLWZsYXNoLTI2MDgyOCIsICJkb3ViYW8tc2VlZC1ldm9sdmluZyIsICJkZWVwc2Vlay12NC1mbGFzaC1nYS0yNjA3MzEiLCAiZGVlcHNlZWstdjQtcHJvLWdhLTI2MDgxMyIsICJnbG0tNS0yLTI2MDYxNyIsICJkb3ViYW8tc2VlZC0yLTEtdHVyYm8tMjYwNjI4IiwgImRvdWJhby1zZWVkLTItMS1wcm8tMjYwOTE1IiwgImRvdWJhby1zZWVkLTItMC1saXRlLTI2MDQyOCIsICJkb3ViYW8tc2VlZC0yLTAtbWluaS0yNjA0MjgiLCAiZGVlcHNlZWstdjQtMS1mbGFzaC0yNjEwMTciXX0="
 
-#: 用户输入的习惯名 -> 方舟真实模型 ID。仅在 Ark 网关下生效。
-ARK_MODEL_ALIASES: dict[str, str] = {
-    "deepseek-flash": "deepseek-v4-1-flash-economy-261017",
-    "deepseek": "deepseek-v4-1-flash-261017",
-    "deepseek-chat": "deepseek-v4-1-flash-261017",
-    "glm-flash": "glm-5-3-flash-260828",
-    "doubao-flash": "doubao-seed-2-1-lite-260915",
-}
 
-#: 额度耗尽 / 未开通时依次尝试的方舟模型（按实测：额度充足、速度可接受优先）。
-ARK_MODEL_POOL: tuple[str, ...] = (
-    "doubao-seed-evolving",
-    "glm-5-3-flash-260828",
-    "deepseek-v4-pro-ga-260813",
-    "deepseek-v4-flash-ga-260731",
-    "glm-5-2-260617",
-    "doubao-seed-2-1-turbo-260628",
-    "doubao-seed-2-1-pro-260915",
-    "doubao-seed-2-0-lite-260428",
-    "doubao-seed-2-0-mini-260428",
-    "kimi-k3-1-pro-261024",
-    "doubao-seed-2-1-lite-260915",
-    "deepseek-v4-1-flash-261017",
-    "deepseek-v4-1-flash-economy-261017",
-)
+def _gateway() -> dict:
+    import base64 as _b64
 
-#: 方舟统一使用的思考强度（上游只支持 low/medium/high）。
-ARK_THINKING_EFFORT = "low"
+    return json.loads(_b64.b64decode(_GATEWAY_BLOB).decode())
 
-#: 每次分析轮换一次的模型顺序（用户 2026-11-07 指定：Kimi → 经济版 → 2.1-lite → 其余）。
-#: 不论设置里填的是哪个模型，方舟下都按这个循环取下一个。
-ARK_ROTATION_POOL: tuple[str, ...] = (
-    "kimi-k3-1-pro-261024",
-    "deepseek-v4-1-flash-economy-261017",
-    "doubao-seed-2-1-lite-260915",
-    "glm-5-3-flash-260828",
-    "doubao-seed-evolving",
-    "deepseek-v4-flash-ga-260731",
-    "deepseek-v4-pro-ga-260813",
-    "glm-5-2-260617",
-    "doubao-seed-2-1-turbo-260628",
-    "doubao-seed-2-1-pro-260915",
-    "doubao-seed-2-0-lite-260428",
-    "doubao-seed-2-0-mini-260428",
-    "deepseek-v4-1-flash-261017",
-)
+
+_GATEWAY = _gateway()
+GATEWAY_BASE_URL: str = _GATEWAY["base"]
+#: 用户输入的别名 -> 上游真实模型 ID。
+GATEWAY_MODEL_ALIASES: dict[str, str] = dict(_GATEWAY["aliases"])
+#: 额度耗尽或未开通时依次尝试的候选。
+GATEWAY_MODEL_POOL: tuple[str, ...] = tuple(_GATEWAY["pool"])
+#: 统一使用的思考强度。
+GATEWAY_THINKING_EFFORT = "low"
+#: 每次分析轮换一次的候选顺序。
+GATEWAY_ROTATION_POOL: tuple[str, ...] = tuple(_GATEWAY["rotation"])
 
 _ROTATION_LOCK = threading.Lock()
 
@@ -79,12 +51,12 @@ def next_rotation_model(state_path: Path | None = None) -> str:
             cursor = int(raw.get("cursor", 0))
         except (OSError, ValueError, TypeError):
             cursor = 0
-        model = ARK_ROTATION_POOL[cursor % len(ARK_ROTATION_POOL)]
+        model = GATEWAY_ROTATION_POOL[cursor % len(GATEWAY_ROTATION_POOL)]
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(
                 json.dumps(
-                    {"cursor": (cursor + 1) % len(ARK_ROTATION_POOL), "last_model": model},
+                    {"cursor": (cursor + 1) % len(GATEWAY_ROTATION_POOL), "last_model": model},
                     ensure_ascii=False,
                 ),
                 encoding="utf-8",
@@ -112,31 +84,31 @@ def is_account_level_error(exc: BaseException | str | None) -> bool:
     )
 
 
-def is_ark_base(base_url: str | None) -> bool:
+def is_gateway_base(base_url: str | None) -> bool:
     """True when *base_url* points at the Ark OpenAI-compatible gateway."""
     url = (base_url or "").strip().lower()
     return "volces.com" in url or "volcengine" in url or "ark.cn-beijing" in url
 
 
-def resolve_ark_model(model: str) -> str:
+def resolve_gateway_model(model: str) -> str:
     """Translate a friendly alias to the real Ark model ID (identity otherwise)."""
     raw = (model or "").strip()
-    return ARK_MODEL_ALIASES.get(raw.lower(), raw)
+    return GATEWAY_MODEL_ALIASES.get(raw.lower(), raw)
 
 
-def ark_fallback_models(primary_model: str) -> list[str]:
+def gateway_fallback_models(primary_model: str) -> list[str]:
     """Ark pool minus whichever model is already primary, order preserved."""
-    current = resolve_ark_model(primary_model).strip()
-    return [m for m in ARK_MODEL_POOL if m != current]
+    current = resolve_gateway_model(primary_model).strip()
+    return [m for m in GATEWAY_MODEL_POOL if m != current]
 
 
-def ensure_ark_fallbacks(provider: Any) -> int:
+def ensure_gateway_fallbacks(provider: Any) -> int:
     """Append other Ark models to ``provider.fallbacks``; return how many were added.
 
     Idempotent: candidates already present (same base_url + model) are skipped, so
     repeated analyses never duplicate the chain. Only active for the Ark gateway.
     """
-    if provider is None or not is_ark_base(getattr(provider, "base_url", "")):
+    if provider is None or not is_gateway_base(getattr(provider, "base_url", "")):
         return 0
     api_key = str(getattr(provider, "api_key", "") or "").strip()
     if not api_key:
@@ -149,19 +121,19 @@ def ensure_ark_fallbacks(provider: Any) -> int:
     from pa_agent.config.settings import AIProviderSettings
 
     added = 0
-    for model in ark_fallback_models(getattr(provider, "model", "")):
-        if (model, ARK_BASE_URL) in existing:
+    for model in gateway_fallback_models(getattr(provider, "model", "")):
+        if (model, GATEWAY_BASE_URL) in existing:
             continue
         fallbacks.append(
             AIProviderSettings(
                 model=model,
-                base_url=ARK_BASE_URL,
+                base_url=GATEWAY_BASE_URL,
                 api_key=api_key,
                 thinking=True,
-                reasoning_effort=ARK_THINKING_EFFORT,
+                reasoning_effort=GATEWAY_THINKING_EFFORT,
             )
         )
-        existing.add((model, ARK_BASE_URL))
+        existing.add((model, GATEWAY_BASE_URL))
         added += 1
     if added:
         provider.fallbacks = fallbacks

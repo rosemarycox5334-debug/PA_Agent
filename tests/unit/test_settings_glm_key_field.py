@@ -49,7 +49,7 @@ def test_saving_builds_fallback_chain(qapp, monkeypatch, tmp_path):
     import pa_agent.gui.settings_dialog as mod
     path = tmp_path / "settings.json"
     monkeypatch.setattr(mod, "SETTINGS_JSON_PATH", path)
-    from pa_agent.ai.glm_backup import GLM_BASE_URL, GLM_MODEL
+    from pa_agent.ai.glm_backup import BACKUP_BASE_URL, BACKUP_MODEL
     from pa_agent.config.settings import load_settings
     s = Settings()
     s.provider.base_url = "https://token.sensenova.cn/v1"
@@ -60,8 +60,8 @@ def test_saving_builds_fallback_chain(qapp, monkeypatch, tmp_path):
     dlg._on_save()
     loaded = load_settings(path)
     assert loaded.provider.backup_glm_api_key == "glm-key-abc"
-    entry = next(fb for fb in loaded.provider.fallbacks if fb.model == GLM_MODEL)
-    assert entry.base_url == GLM_BASE_URL
+    entry = next(fb for fb in loaded.provider.fallbacks if fb.model == BACKUP_MODEL)
+    assert entry.base_url == BACKUP_BASE_URL
     assert entry.api_key == "glm-key-abc"
     assert entry.thinking is False
 
@@ -70,17 +70,17 @@ def test_clearing_key_removes_glm_fallback(qapp, monkeypatch, tmp_path):
     import pa_agent.gui.settings_dialog as mod
     path = tmp_path / "settings.json"
     monkeypatch.setattr(mod, "SETTINGS_JSON_PATH", path)
-    from pa_agent.ai.glm_backup import GLM_MODEL, ensure_glm_fallback
+    from pa_agent.ai.glm_backup import BACKUP_MODEL, ensure_backup_fallback
     from pa_agent.config.settings import load_settings
     s = Settings()
     s.provider.base_url = "https://token.sensenova.cn/v1"
     s.provider.api_key = "sk-primary"
     s.provider.backup_glm_api_key = "glm-key-abc"
-    ensure_glm_fallback(s.provider)
+    ensure_backup_fallback(s.provider)
     assert s.provider.fallbacks
     dlg = _dialog(s)
     dlg._glm_key_edit.setText("")
     dlg._on_save()
     loaded = load_settings(path)
     assert loaded.provider.backup_glm_api_key == ""
-    assert all(fb.model != GLM_MODEL for fb in loaded.provider.fallbacks)
+    assert all(fb.model != BACKUP_MODEL for fb in loaded.provider.fallbacks)

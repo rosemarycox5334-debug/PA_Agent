@@ -361,12 +361,12 @@ class TwoStageOrchestrator:
             return
         provider = self._settings.provider
         from pa_agent.ai.ark_gateway import (
-            ensure_ark_fallbacks,
-            is_ark_base,
+            ensure_gateway_fallbacks,
+            is_gateway_base,
             next_rotation_model,
         )
 
-        if not is_ark_base(getattr(provider, "base_url", "")):
+        if not is_gateway_base(getattr(provider, "base_url", "")):
             return
         try:
             model = next_rotation_model()
@@ -377,12 +377,12 @@ class TwoStageOrchestrator:
         active = provider.model_copy(deep=True, update={"model": model})
         active.fallbacks = [
             fb for fb in (getattr(provider, "fallbacks", None) or [])
-            if not is_ark_base(getattr(fb, "base_url", ""))
+            if not is_gateway_base(getattr(fb, "base_url", ""))
         ]
-        ensure_ark_fallbacks(active)
-        from pa_agent.ai.glm_backup import ensure_glm_fallback
+        ensure_gateway_fallbacks(active)
+        from pa_agent.ai.glm_backup import ensure_backup_fallback
 
-        ensure_glm_fallback(active)
+        ensure_backup_fallback(active)
         self._active_provider = active
         # 必须同步给请求客户端，否则真正发出去的仍是配置里那个模型名。
         try:
@@ -1363,17 +1363,17 @@ class TwoStageOrchestrator:
         base_url = getattr(self._settings.provider, "base_url", "")
         if is_sensenova_fallback_eligible(base_url):
             return True
-        from pa_agent.ai.ark_gateway import is_ark_base
+        from pa_agent.ai.ark_gateway import is_gateway_base
 
-        return is_ark_base(base_url)
+        return is_gateway_base(base_url)
 
     def _ark_backup_first(self) -> bool:
         """方舟主通道是否优先走备用链路（先备用，再主模型与同网关模型池）。"""
         if self._settings is None:
             return False
-        from pa_agent.ai.ark_gateway import is_ark_base
+        from pa_agent.ai.ark_gateway import is_gateway_base
 
-        return is_ark_base(getattr(self._settings.provider, "base_url", ""))
+        return is_gateway_base(getattr(self._settings.provider, "base_url", ""))
 
     def _ark_pool_pending(self, chain: list[Any], tried_keys: set[tuple[str, str]]) -> bool:
         """True while the configured chain still has an untried Ark model.
@@ -1381,10 +1381,10 @@ class TwoStageOrchestrator:
         方舟会先把同网关的其它模型逐个试完，再动用备用链路，避免主通道一失败
         就跳到后续链路。
         """
-        from pa_agent.ai.ark_gateway import is_ark_base
+        from pa_agent.ai.ark_gateway import is_gateway_base
 
         for cand in chain or []:
-            if not is_ark_base(getattr(cand, "base_url", "")):
+            if not is_gateway_base(getattr(cand, "base_url", "")):
                 continue
             if not str(getattr(cand, "api_key", "") or "").strip():
                 continue
@@ -1754,14 +1754,14 @@ class TwoStageOrchestrator:
         # fallbacks list is empty), so re-reading it inside the loop would
         # lose the remaining candidates.
         if self._settings is not None:
-            from pa_agent.ai.glm_backup import ensure_glm_fallback
+            from pa_agent.ai.glm_backup import ensure_backup_fallback
 
-            from pa_agent.ai.ark_gateway import ensure_ark_fallbacks
+            from pa_agent.ai.ark_gateway import ensure_gateway_fallbacks
 
             # 以“本次使用”的 provider 为基准，避免改动用户配置里的模型名。
             base_provider = self._provider()
-            ensure_ark_fallbacks(base_provider)
-            ensure_glm_fallback(base_provider)
+            ensure_gateway_fallbacks(base_provider)
+            ensure_backup_fallback(base_provider)
         provider_fallback_chain = (
             list(getattr(self._provider(), "fallbacks", []) or [])
             if self._settings is not None else []
@@ -1836,11 +1836,11 @@ class TwoStageOrchestrator:
                     raise
                 # 账号欠费/冻结：方舟会对所有模型返回同一个 403，逐个换模型没有意义，
                 # 直接把整条方舟链标记为已试，让备用链路接管。
-                from pa_agent.ai.ark_gateway import is_account_level_error, is_ark_base
+                from pa_agent.ai.ark_gateway import is_account_level_error, is_gateway_base
 
                 if is_account_level_error(exc) and self._settings is not None:
                     for cand in provider_fallback_chain:
-                        if is_ark_base(getattr(cand, "base_url", "")):
+                        if is_gateway_base(getattr(cand, "base_url", "")):
                             tried_provider_keys.add(
                                 (str(cand.base_url).strip(), str(cand.model).strip())
                             )

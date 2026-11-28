@@ -165,9 +165,9 @@ def _effective_api_model(settings: AIProviderSettings) -> str:
     """Model id sent to the upstream API (resolve provider aliases)."""
     if _is_ark(settings.base_url):
         # 方舟：deepseek-flash 等习惯名自动翻译成真实模型 ID。
-        from pa_agent.ai.ark_gateway import resolve_ark_model
+        from pa_agent.ai.ark_gateway import resolve_gateway_model
 
-        return resolve_ark_model(settings.model)
+        return resolve_gateway_model(settings.model)
     if _is_workbuddy_agent(settings):
         from pa_agent.ai.workbuddy_connector import resolve_workbuddy_api_model
 
@@ -442,9 +442,9 @@ def _resolve_thinking_params(
         # 不论设置里选的是什么，方舟一律用 low（实测 low 比 high/max 快数倍，
         # 且关闭思考时正文冗长、反而更慢）。
         if _thinking:
-            from pa_agent.ai.ark_gateway import ARK_THINKING_EFFORT
+            from pa_agent.ai.ark_gateway import GATEWAY_THINKING_EFFORT
 
-            return {"thinking": {"type": "enabled"}}, ARK_THINKING_EFFORT
+            return {"thinking": {"type": "enabled"}}, GATEWAY_THINKING_EFFORT
         return {"thinking": {"type": "disabled"}}, None
 
     if _is_deepseek_native(settings.base_url) or _is_deepseek_model(model):
