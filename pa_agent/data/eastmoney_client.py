@@ -138,8 +138,12 @@ class EastMoneyTransientError(EastMoneyError):
 
 
 def stock_market_code(symbol: str) -> int:
-    """1 = Shanghai (6/9), 0 = Shenzhen."""
-    return 1 if symbol[:1] in ("6", "9") else 0
+    """1 = Shanghai (5/6/9), 0 = Shenzhen.
+
+    5 开头是沪市基金（ETF/LOF，如 510300、588000、515120），归沪市才对；
+    深市基金是 15/16/18 开头，仍走 0。
+    """
+    return 1 if symbol[:1] in ("5", "6", "9") else 0
 
 
 def stock_secid(symbol: str) -> str:
