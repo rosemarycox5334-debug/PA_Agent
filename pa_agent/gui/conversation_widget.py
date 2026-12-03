@@ -621,5 +621,11 @@ class ConversationWidget(QWidget):
         self._send_btn.style().unpolish(self._send_btn)
         self._send_btn.style().polish(self._send_btn)
         self._input_edit.setEnabled(True)
+        # finished 发出时线程还没真正退出：先停车，确认结束后再删。
+        from pa_agent.util.qt_threads import reap_later
+
+        worker = self._worker
         self._worker = None
         self._chat_turn = None
+        if worker is not None:
+            reap_later(worker, delay_ms=200)

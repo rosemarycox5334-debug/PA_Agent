@@ -44,7 +44,14 @@ def main(argv: list[str] | None = None) -> int:
     window.show()
 
     logger.info("Main window shown")
-    return app.exec()
+    code = app.exec()
+
+    # 退出前处理仍在运行的线程：先给宽限，仍有顽固线程就直接绕开解释器收尾。
+    from pa_agent.util.qt_threads import drain_parked, hard_exit
+
+    if drain_parked(4.0) > 0:
+        hard_exit(code)
+    return code
 
 
 if __name__ == "__main__":  # pragma: no cover

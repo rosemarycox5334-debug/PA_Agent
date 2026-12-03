@@ -913,9 +913,10 @@ class MainWindow(QMainWindow):
             worker.failed.disconnect()
         except (TypeError, RuntimeError):
             pass
-        if worker.isRunning():
-            worker.wait(0)
-        worker.deleteLater()
+        # 异步收尾：真停了立刻删，没停就先停车，绝不删正在运行的线程。
+        from pa_agent.util.qt_threads import reap_later
+
+        reap_later(worker, delay_ms=300)
 
     def _cancel_analysis_worker(self, *, join_ms: int = 0) -> None:
         """Cancel the AI worker and invalidate any pending finished callbacks."""
@@ -942,6 +943,10 @@ class MainWindow(QMainWindow):
                 zombies = []
                 self._zombie_workers = zombies
             zombies.append(worker)
+            # 切断与窗口的父子关系：窗口销毁时不会连带析构这个还在跑的线程。
+            from pa_agent.util.qt_threads import park_thread
+
+            park_thread(worker)
         else:
             worker.deleteLater()
 
@@ -957,14 +962,12 @@ class MainWindow(QMainWindow):
             # Invalidate the fetch generation so stale callbacks are no-ops
             self._snapshot_fetch_id = None
             self._snapshot_fetch_worker = None
-            if sfw.isRunning():
-                sfw.wait(_WORKER_JOIN_TIMEOUT_MS)
-                if sfw.isRunning():
-                    logger.warning(
-                        "SnapshotFetchWorker did not finish within %d ms; "
-                        "it will eventually finish but results will be ignored",
-                        _WORKER_JOIN_TIMEOUT_MS,
-                    )
+            from pa_agent.util.qt_threads import stop_thread
+
+            # 超时也不删活线程：没停就停车，并切断与窗口的父子关系。
+            stop_thread(
+                sfw, timeout_ms=_WORKER_JOIN_TIMEOUT_MS, reason="snapshot fetch"
+            )
 
     def _reap_zombie_loops(self) -> None:
         """Join any zombie RefreshLoops that have finished since last check.
@@ -4246,7 +4249,22 @@ class MainWindow(QMainWindow):
             self._stop_refresh_loop()
         except RuntimeError as exc:
             logger.debug("Shutdown cleanup skipped: %s", exc)
+        # 兜底：连同 AI 侧栏、对话面板里的线程一起收，避免父对象销毁时连带析构。
+        self._sweep_child_threads()
         super().closeEvent(event)
+
+    def _sweep_child_threads(self) -> None:
+        """关闭前清扫本窗口树下所有仍在运行的线程。"""
+        from pa_agent.util.qt_threads import stop_thread
+
+        try:
+            threads = list(self.findChildren(QThread))
+        except RuntimeError:
+            return
+        for thread in threads:
+            stop_thread(
+                thread, timeout_ms=_WORKER_JOIN_TIMEOUT_MS, reason="close sweep"
+            )
 
     def showEvent(self, event: QShowEvent | None) -> None:
         """On first show, prompt for API Key when missing."""

@@ -31,6 +31,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# 交易记录 K 线图（缺失时静默跳过出图，不影响分析流程）
+charts = [
+    "matplotlib>=3.8",
+]
 # 免费 A 股行情替补源（东财失效时的后备；纯 HTTP 无需任何依赖）
 # zzshare 为托管 API，pip 安装后即可免 Key 使用，可选
 ashare-fallback = [
