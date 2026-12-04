@@ -513,8 +513,15 @@ class JsonValidator:
         skip_next_bar: bool = False,
         previous_record: Any | None = None,
         structure_flip_cooldown_bars: int = 3,
+        relaxed: bool = False,
+        lite_contract: bool = False,
     ) -> dict[str, Any]:
-        """Apply the same post-parse normalization as :meth:`validate`."""
+        """Apply the same post-parse normalization as :meth:`validate`.
+
+        ``relaxed`` / ``lite_contract`` 由调用方与 :meth:`validate` 共用同一个
+        参数字典传入；精简协议与放宽校验的处理在进入本方法前已经完成，这里
+        只需接受并忽略，避免多一个键就抛 TypeError。
+        """
         norm_mode = getattr(self._validation, "normalization_mode", "strict")
         if stage == "stage1":
             from pa_agent.ai.stage1_normalizer import normalize_stage1

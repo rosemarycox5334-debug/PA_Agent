@@ -274,6 +274,7 @@ class MainWindow(QMainWindow):
         self._chart_refresh_paused = False
         self._pending_submit_after_close = False
         self._pending_force_incremental = False
+        self._pending_arm_after_first_frame: tuple[str, str, int, bool] | None = None
         self._wait_forming_ts: int | None = None
         self._pending_submit_symbol = ""
         self._pending_submit_timeframe = ""
@@ -1890,6 +1891,13 @@ class MainWindow(QMainWindow):
         if bars:
             self._last_frame_ready_bars = list(bars)
             self._update_live_price_label(bars)
+            # 首帧到达：续上此前登记的「等K线收盘」待办
+            pending_arm = self._pending_arm_after_first_frame
+            if pending_arm is not None:
+                self._pending_arm_after_first_frame = None
+                QTimer.singleShot(
+                    0, lambda args=pending_arm: self._arm_wait_for_bar_close(*args)
+                )
             from pa_agent.data.bar_close_wait import current_forming_ts
 
             ts = current_forming_ts(
@@ -2321,11 +2329,19 @@ class MainWindow(QMainWindow):
 
         bars_raw = self._bars_for_analysis_submit(bar_count)
         if not bars_raw:
-            logger.warning(
-                "_arm_wait_for_bar_close：bars 为空（RefreshLoop 尚未推送数据？），放弃"
+            # 首帧还没到（刚启动/刚切品种）：登记待办，等 RefreshLoop 推来第一帧
+            # 再自动续上，而不是让「等K线收盘」静默失效。
+            logger.info(
+                "_arm_wait_for_bar_close：首帧未到，登记待办，等 RefreshLoop 推送后继续"
             )
-            self._status_bar.showMessage("数据不足，请等待图表刷新后再提交")
-            return False
+            self._pending_arm_after_first_frame = (
+                symbol,
+                timeframe,
+                bar_count,
+                force_incremental,
+            )
+            self._status_bar.showMessage("等待行情数据…到达后自动开始等K线收盘")
+            return True
 
         forming_ts = current_forming_ts(
             bars_raw,
