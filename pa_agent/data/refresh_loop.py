@@ -43,6 +43,7 @@ class RefreshLoop(QThread):
         parent: "QObject | None" = None,
     ) -> None:
         super().__init__(parent)
+        self.setObjectName("RefreshLoop")
         self._source = data_source
         self._n_bars = n_bars
         self._interval_ms = interval_ms

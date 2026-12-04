@@ -144,6 +144,7 @@ class _AnalysisWorker(QThread):
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
+        self.setObjectName("AnalysisWorker")
         self._orchestrator = orchestrator
         self._frame = frame
         self._cancel_token = cancel_token
@@ -791,7 +792,7 @@ class MainWindow(QMainWindow):
         self._refresh_loop.frame_ready.connect(self._on_refresh_frame_ready)
         self._refresh_loop.status_changed.connect(self._on_status_update)
 
-        self._refresh_loop.start()
+        start_tracked(self._refresh_loop, name="RefreshLoop")
         logger.info("RefreshLoop started for %s %s",
                     getattr(data_source, "_symbol", "?"),
                     getattr(data_source, "_timeframe", "?"))
@@ -2805,7 +2806,7 @@ class MainWindow(QMainWindow):
         self._demo_replayer.content_token.connect(panel.on_content_token)
         self._demo_replayer.stage2_files_ready.connect(self._on_stage2_files_ready)
         self._demo_replayer.replay_finished.connect(self._on_demo_replay_done)
-        self._demo_replayer.start()
+        start_tracked(self._demo_replayer, name="DemoReplayer")
 
     def _on_demo_replay_done(self) -> None:
         """End demo analysis-in-progress state after replay completes."""
@@ -3027,6 +3028,7 @@ class MainWindow(QMainWindow):
                 return  # stale fetch — ignore
             if not _qobject_alive(self):
                 return
+            finish_thread(self._snapshot_fetch_worker, reason="snapshot ready")
             self._snapshot_fetch_worker = None
             if not self._bars_sufficient_for_analysis(bars, bar_count):
                 self._status_bar.showMessage("数据不足，请等待图表刷新后再提交")
@@ -3045,12 +3047,13 @@ class MainWindow(QMainWindow):
                 return  # stale fetch — ignore
             if not _qobject_alive(self):
                 return
+            finish_thread(self._snapshot_fetch_worker, reason="snapshot failed")
             self._snapshot_fetch_worker = None
             self._status_bar.showMessage(msg or "获取K线失败")
 
         worker.bars_ready.connect(_on_bars)
         worker.failed.connect(_on_fail)
-        worker.start()
+        start_tracked(worker, name="SnapshotFetchWorker")
 
     def _start_analysis_with_bars(
         self,
@@ -3097,6 +3100,7 @@ class MainWindow(QMainWindow):
                 return
             if not _qobject_alive(self):
                 return
+            finish_thread(self._prep_worker, reason="prep ready")
             self._prep_worker = None
             self._launch_analysis_worker(
                 symbol=symbol,
@@ -3112,6 +3116,7 @@ class MainWindow(QMainWindow):
                 return
             if not _qobject_alive(self):
                 return
+            finish_thread(self._prep_worker, reason="prep failed")
             self._prep_worker = None
             self._analysis_in_progress = False
             self._update_submit_button_state()
@@ -3120,7 +3125,7 @@ class MainWindow(QMainWindow):
 
         prep.ready.connect(_on_ready)
         prep.failed.connect(_on_failed)
-        prep.start()
+        start_tracked(prep, name="AnalysisPrepWorker")
 
     def _launch_analysis_worker(
         self,
@@ -3232,7 +3237,7 @@ class MainWindow(QMainWindow):
             Qt.ConnectionType.UniqueConnection,
         )
         # Start AI worker before heavy chart/UI work so the UI stays responsive.
-        self._worker.start()
+        start_tracked(self._worker, name="AnalysisWorker")
 
         self._chart_widget.set_frame_now(frame, fit_view=True)
         self._set_chart_refresh_paused(True)

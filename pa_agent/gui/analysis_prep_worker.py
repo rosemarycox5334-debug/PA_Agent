@@ -37,6 +37,7 @@ class AnalysisPrepWorker(QThread):
         parent: Any = None,
     ) -> None:
         super().__init__(parent)
+        self.setObjectName("AnalysisPrepWorker")
         self._bars_raw = list(bars_raw)
         self._symbol = symbol
         self._timeframe = timeframe

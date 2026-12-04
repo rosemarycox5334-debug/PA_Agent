@@ -47,6 +47,7 @@ class _ChatWorker(QThread):
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
+        self.setObjectName("ChatWorker:stream")
         self._session = session
         self._user_text = user_text
         self._cancel_token = cancel_token
@@ -609,7 +610,9 @@ class AIStreamPanel(QWidget):
         self._worker.error.connect(self._on_reply_error)
         self._worker.finished.connect(lambda *_: self._on_worker_done())
         self._worker.error.connect(lambda *_: self._on_worker_done())
-        self._worker.start()
+        from pa_agent.util.qt_threads import start_tracked
+
+        start_tracked(self._worker, name="ChatWorker:stream")
 
     def _on_reply_done(self, content: str, reasoning: str, cache_hit_pct: float) -> None:
         if reasoning and self._reasoning_chars == 0:

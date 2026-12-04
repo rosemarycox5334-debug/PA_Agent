@@ -22,6 +22,7 @@ class SnapshotFetchWorker(QThread):
         parent: Any = None,
     ) -> None:
         super().__init__(parent)
+        self.setObjectName("SnapshotFetchWorker")
         self._source = data_source
         self._n_bars = n_bars
 
