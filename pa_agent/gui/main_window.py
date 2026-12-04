@@ -7,6 +7,8 @@ from typing import Any
 
 from PyQt6.QtCore import QThread, QTimer, pyqtSignal, QObject
 from PyQt6.QtGui import QAction, QCloseEvent, QShowEvent
+
+from pa_agent.util.qt_threads import finish_thread, start_tracked
 from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
