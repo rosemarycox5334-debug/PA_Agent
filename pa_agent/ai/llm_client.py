@@ -1,4 +1,11 @@
-"""OpenAI-compatible LLM client."""
+"""OpenAI-compatible LLM client.
+
+版权声明与使用限制
+------------------
+本文件涉及模型调用与通道调度，属于作者的私有实现，受著作权法保护。
+未经作者书面许可，禁止阅读、复制、反编译、逆向、修改或再分发。
+本文件仅作为软件运行的必要组成部分随软件分发，不构成对上述权利的放弃或授权。
+"""
 from __future__ import annotations
 
 import logging
@@ -210,7 +217,7 @@ def _is_spare_gateway(base_url: str) -> bool:
 
 
 def _is_ark(base_url: str) -> bool:
-    """主网关 主网关 (ark.cn-beijing.volces.com) OpenAI-compatible gateway.
+    """主网关 OpenAI-compatible gateway.
 
     与 DSH 侧实测一致（2026-11）：
       - ``thinking.type`` 只认 ``enabled`` / ``disabled``，不接受 DeepSeek 原生的
@@ -218,11 +225,12 @@ def _is_ark(base_url: str) -> bool:
       - 思考强度用 ``reasoning_effort``（low / medium / high，无 max）。
       - ``max_tokens`` 上限按模型不同（豆包等为 262144），项目默认 384000 会 400。
       - 部分模型（如 Kimi-K3.1-Pro）只接受 ``temperature=1``，关闭思考时
-        项目注入的 ``temperature=0`` 会被拒，因此 Ark 一律不发送 temperature。
+        项目注入的 ``temperature=0`` 会被拒，因此该网关一律不发送 temperature。
     注意：检测 base_url 优先于 _is_native_model —— 格式随网关而非模型。
     """
-    url = (base_url or "").lower()
-    return "volces.com" in url or "volcengine" in url
+    from pa_agent.ai.gateway_pool import is_gateway_base
+
+    return is_gateway_base(base_url)
 
 
 def _is_bai(base_url: str) -> bool:

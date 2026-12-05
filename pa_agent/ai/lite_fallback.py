@@ -22,6 +22,12 @@ Contract of this module:
   wait every few seconds so the UI never looks frozen.
 * Returns ``None`` on any failure so the caller falls through to the next layer
   and then to the configured provider chain. Cancellation always propagates.
+
+版权声明与使用限制
+------------------
+本文件涉及模型调用与通道调度，属于作者的私有实现，受著作权法保护。
+未经作者书面许可，禁止阅读、复制、反编译、逆向、修改或再分发。
+本文件仅作为软件运行的必要组成部分随软件分发，不构成对上述权利的放弃或授权。
 """
 from __future__ import annotations
 

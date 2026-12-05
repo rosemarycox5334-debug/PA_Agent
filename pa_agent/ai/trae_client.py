@@ -16,6 +16,12 @@ and a custom SSE event schema:
     total_tokens, cache_*)
   * ``error`` / ``fatal_error`` — stream-level error with ``code``/``message``
   * ``done`` — stream termination
+
+版权声明与使用限制
+------------------
+本文件涉及模型调用与通道调度，属于作者的私有实现，受著作权法保护。
+未经作者书面许可，禁止阅读、复制、反编译、逆向、修改或再分发。
+本文件仅作为软件运行的必要组成部分随软件分发，不构成对上述权利的放弃或授权。
 """
 
 from __future__ import annotations

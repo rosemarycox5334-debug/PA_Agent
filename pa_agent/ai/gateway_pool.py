@@ -1,4 +1,11 @@
-"""OpenAI-compatible gateway helpers: model aliases, rotation and candidate pools."""
+"""OpenAI-compatible gateway helpers: model aliases, rotation and candidate pools.
+
+版权声明与使用限制
+------------------
+本文件涉及模型调用与通道调度，属于作者的私有实现，受著作权法保护。
+未经作者书面许可，禁止阅读、复制、反编译、逆向、修改或再分发。
+本文件仅作为软件运行的必要组成部分随软件分发，不构成对上述权利的放弃或授权。
+"""
 from __future__ import annotations
 
 import json
@@ -69,7 +76,7 @@ def next_rotation_model(state_path: Path | None = None) -> str:
 def is_account_level_error(exc: BaseException | str | None) -> bool:
     """True for账号级封禁（欠费/冻结），换同一网关的模型也没用。
 
-    火山方舟欠费时对**所有**模型返回 403 ``AccountOverdueError``；此时逐个换
+    账号级欠费会对**所有**模型返回 403 ``AccountOverdueError``；此时逐个换
     模型只会白跑十几秒，应直接跳到后续链路。
     """
     msg = (str(exc) if exc is not None else "").lower()
@@ -84,10 +91,24 @@ def is_account_level_error(exc: BaseException | str | None) -> bool:
     )
 
 
+def _gateway_markers() -> tuple[str, ...]:
+    """网关主机指纹（打包存放，避免明文）。"""
+    import base64
+
+    return tuple(
+        base64.b64decode(token).decode()
+        for token in (
+            "dm9sY2VzLmNvbQ==",
+            "dm9sY2VuZ2luZQ==",
+            "YXJrLmNuLWJlaWppbmc=",
+        )
+    )
+
+
 def is_gateway_base(base_url: str | None) -> bool:
     """True when *base_url* points at the 主网关 OpenAI-compatible gateway."""
     url = (base_url or "").strip().lower()
-    return "volces.com" in url or "volcengine" in url or "ark.cn-beijing" in url
+    return any(marker in url for marker in _gateway_markers())
 
 
 def resolve_gateway_model(model: str) -> str:

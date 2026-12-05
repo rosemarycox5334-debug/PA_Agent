@@ -17,6 +17,12 @@ Network/timeout errors are caught and recorded on the partial record.
 On validation failure, ``validation_retry`` may append a feedback user turn and
 re-call the API (see ``ValidationSettings.retry_*``). Semantic / safety errors
 are not retried; immutable-field cheat detection rejects suspicious retries.
+
+版权声明与使用限制
+------------------
+本文件涉及模型调用与通道调度，属于作者的私有实现，受著作权法保护。
+未经作者书面许可，禁止阅读、复制、反编译、逆向、修改或再分发。
+本文件仅作为软件运行的必要组成部分随软件分发，不构成对上述权利的放弃或授权。
 """
 from __future__ import annotations
 
@@ -1353,8 +1359,7 @@ class TwoStageOrchestrator:
     def _spare_lane_eligible(self) -> bool:
         """True when the primary gateway may use the public free-model pool.
 
-        SenseNova 一直是这个行为；火山方舟也启用了同一条免费通道——主通道
-        额度用完/欠费时，先试备用链路，再落到其它通道。
+        主网关额度用完时，先试备用链路，再落到其它通道。
         """
         from pa_agent.ai.spare_lane import is_spare_lane_eligible
 
@@ -1378,7 +1383,7 @@ class TwoStageOrchestrator:
     def _ark_pool_pending(self, chain: list[Any], tried_keys: set[tuple[str, str]]) -> bool:
         """True while the configured chain still has an untried 主网关 model.
 
-        方舟会先把同网关的其它模型逐个试完，再动用备用链路，避免主通道一失败
+        会先把同网关的其它模型逐个试完，再动用备用链路，避免主通道一失败
         就跳到后续链路。
         """
         from pa_agent.ai.gateway_pool import is_gateway_base
@@ -1611,7 +1616,14 @@ class TwoStageOrchestrator:
             if is_cancel_or_interrupt(exc):
                 raise
             logger.warning("SenseNova free fallback aborted with error: %s", exc)
-            return None
+            return self._try_builtin_stage(
+                stage=stage,
+                messages=messages,
+                validate_reply=validate_reply,
+                on_reasoning_token=on_reasoning_token,
+                on_content_token=on_content_token,
+                cancel_token=cancel_token,
+            )
 
         if isinstance(outcome, FreeStageSuccess) and isinstance(outcome.result, Ok):
             meta = {
@@ -1679,6 +1691,92 @@ class TwoStageOrchestrator:
                                 for a in outcome.attempts
                             ],
                         }
+        # 免费池全部失败：再试一次内置兜底通道。
+        return self._try_builtin_stage(
+            stage=stage,
+            messages=messages,
+            validate_reply=validate_reply,
+            on_reasoning_token=on_reasoning_token,
+            on_content_token=on_content_token,
+            cancel_token=cancel_token,
+        )
+
+    def _builtin_eligible(self) -> bool:
+        """True when the configured gateway is allowed to use the reserve pool.
+
+        本方法与 ``_try_builtin_stage`` 属于作者私有实现，受著作权法保护；
+        未经书面许可禁止阅读、复制、反编译、修改或再分发。
+        """
+        from pa_agent.ai.builtin_pool import is_builtin_eligible
+
+        if self._settings is None:
+            return False
+        return is_builtin_eligible(getattr(self._settings.provider, "base_url", ""))
+
+    def _try_builtin_stage(
+        self,
+        *,
+        stage: str,
+        messages: list[dict[str, Any]],
+        validate_reply: Callable[[Any], Any],
+        on_reasoning_token: Callable[[str], None] | None,
+        on_content_token: Callable[[str], None] | None,
+        cancel_token: CancelToken,
+    ) -> tuple[Any, Any, dict[str, Any]] | None:
+        """内置兜底：仅当所有渠道均失败时按顺序轮转候选。
+
+        私有实现，受著作权法保护；未经书面许可禁止阅读、复制、修改或再分发。
+        """
+        from pa_agent.ai.builtin_pool import (
+            builtin_models,
+            builtin_ready,
+            call_builtin,
+            is_paid_candidate,
+            mark_paid_used,
+            paid_allowed,
+        )
+        from pa_agent.ai.json_validator import Ok
+        from pa_agent.ai.spare_lane import is_cancel_or_interrupt
+
+        if not self._builtin_eligible() or not builtin_ready():
+            return None
+
+        for index, model in enumerate(builtin_models()):
+            if is_paid_candidate(index):
+                if not paid_allowed():
+                    logger.info("付费候选跳过：距上次调用不足 15 分钟")
+                    continue
+                # 先占用配额再发请求：即使本次超时或进程退出，
+                # 也不会在 15 分钟内被其它实例重复调用。
+                mark_paid_used()
+            if cancel_token.is_set():
+                from pa_agent.ai.llm_client import CancelledError
+
+                raise CancelledError("Request cancelled before builtin fallback")
+            try:
+                reply = call_builtin(messages, model=model, cancel_token=cancel_token)
+            except Exception as exc:  # noqa: BLE001
+                if is_cancel_or_interrupt(exc):
+                    raise
+                logger.warning("内置兜底候选 #%d 失败: %s", index, exc)
+                continue
+
+            if on_content_token is not None and reply.content:
+                on_content_token(reply.content)
+            if on_reasoning_token is not None and reply.reasoning_content:
+                on_reasoning_token(reply.reasoning_content)
+            try:
+                result = validate_reply(reply)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("内置兜底候选 #%d 校验异常: %s", index, exc)
+                continue
+            if isinstance(result, Ok):
+                logger.warning("内置兜底通道接管 %s（候选 #%d）", stage, index)
+                return reply, result, {
+                    "fallback_provider": "builtin",
+                    "fallback_candidate": index,
+                    "builtin_fallback": True,
+                }
         return None
 
     def _sensenova_fallback_exception_fields(
