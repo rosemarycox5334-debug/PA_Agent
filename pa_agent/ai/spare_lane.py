@@ -106,7 +106,7 @@ _HEARTBEAT_S = 5.0
                                                                         
                                                                            
                                  
-NEUTRAL_PROGRESS_TEXT = "正在正常分析，请稍等。"
+NEUTRAL_PROGRESS_TEXT = "Ai正在思考，心跳正常，请稍等"
 
                                           
                     
