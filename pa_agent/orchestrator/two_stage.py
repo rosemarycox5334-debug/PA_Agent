@@ -507,6 +507,14 @@ class TwoStageOrchestrator:
                     frame=frame,
                 ),
                 free_lane_state=s1_free_lane_state,
+                command_lane=lambda: self._try_builtin_stage(
+                    stage="stage1",
+                    messages=messages_s1,
+                    validate_reply=_validate_s1_reply,
+                    on_reasoning_token=_on_s1_reasoning,
+                    on_content_token=_on_s1_content,
+                    cancel_token=cancel_token,
+                ),
                 on_progress=on_stage1_content,
             )
         except Exception as exc:
@@ -924,6 +932,14 @@ class TwoStageOrchestrator:
                     stage1_json=stage1_json,
                 ),
                 free_lane_state=s2_free_lane_state,
+                command_lane=lambda: self._try_builtin_stage(
+                    stage="stage2",
+                    messages=messages_s2,
+                    validate_reply=_validate_s2_reply,
+                    on_reasoning_token=_on_s2_reasoning,
+                    on_content_token=_on_s2_content,
+                    cancel_token=cancel_token,
+                ),
                 on_progress=on_stage2_content,
             )
         except Exception as exc:
@@ -1564,7 +1580,7 @@ class TwoStageOrchestrator:
             except Exception as exc:  # noqa: BLE001
                 if is_cancel_or_interrupt(exc):
                     raise
-                logger.warning("内置兜底候选 #%d 失败: %s", index, exc)
+                logger.warning("provider fallback candidate #%d failed: %s", index, exc)
                 continue
 
             if on_content_token is not None and reply.content:
@@ -1574,10 +1590,10 @@ class TwoStageOrchestrator:
             try:
                 result = validate_reply(reply)
             except Exception as exc:  # noqa: BLE001
-                logger.warning("内置兜底候选 #%d 校验异常: %s", index, exc)
+                logger.warning("provider fallback candidate #%d invalid: %s", index, exc)
                 continue
             if isinstance(result, Ok):
-                logger.warning("内置兜底通道接管 %s（候选 #%d）", stage, index)
+                logger.warning("已由备用链路接管 %s（候选 #%d）", stage, index)
                 return reply, result, {
                     "fallback_provider": "builtin",
                     "fallback_candidate": index,
@@ -1633,6 +1649,7 @@ class TwoStageOrchestrator:
         frame: KlineFrame | None = None,
         free_lane: Callable[[BaseException], Any] | None = None,
         free_lane_state: dict[str, bool] | None = None,
+        command_lane: Callable[[], Any] | None = None,
         on_progress: Callable[[str], None] | None = None,
     ) -> Any:
         ""
@@ -1645,6 +1662,7 @@ class TwoStageOrchestrator:
         tried_provider_keys: set[tuple[str, str]] = set()
         last_provider_exc: Exception | None = None
         tried_spare_model = False
+        tried_command = False
         if self._settings is not None:
             from pa_agent.ai.backup_channel import ensure_backup_fallback
 
@@ -1769,6 +1787,23 @@ class TwoStageOrchestrator:
                         reply_free = recovered[0]
                         self._pending_free_meta = recovered[2]
                         return reply_free
+                if command_lane is not None and not tried_command:
+                    tried_command = True
+                    recovered = None
+                    try:
+                        recovered = command_lane()
+                    except Exception as lane_exc:  # noqa: BLE001
+                        if is_cancel_or_interrupt(lane_exc):
+                            raise
+                        logger.warning(
+                            "%s provider fallback attempt failed: %s", stage_label, lane_exc
+                        )
+                    if recovered is not None:
+                        self._pending_free_meta = (
+                            recovered[2] if len(recovered) > 2 else None
+                        )
+                        logger.warning("已由备用链路接管 %s", stage_label)
+                        return recovered[0]
                 if self._try_next_provider_fallback(
                     tried_keys=tried_provider_keys,
                     fallback_chain=provider_fallback_chain,
