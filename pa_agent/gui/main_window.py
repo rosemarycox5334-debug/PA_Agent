@@ -1,6 +1,8 @@
 """Main application window for PA Agent."""
 from __future__ import annotations
 
+from pa_agent.ai import gateway_pool
+
 import logging
 import sys
 from typing import Any
@@ -4418,7 +4420,7 @@ class MainWindow(QMainWindow):
             return
         p = settings.provider
         base = (p.base_url or "").lower()
-        if "deepseek.com" in base:
+        if gateway_pool.native_base_marker() in base:
             thinking = "开" if p.thinking else "关"
             self._ai_mode_label.setText(
                 f"思考: {thinking} · effort={p.reasoning_effort} · {p.model}"

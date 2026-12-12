@@ -269,18 +269,5 @@ class ModelSelector(QWidget):
         self._button.setText(f"🧠 {name} ▼")
 
     def set_model_groups(self, groups: list) -> None:
-        """Set the grouped model list used by the dropdown.
-
-        Expected format::
-
-            [
-                ("主模型", [
-                    ("deepseek-reasoner", "推理 · 慢"),
-                    ("deepseek-chat", "对话 · 快"),
-                ]),
-                ("备用模型", [
-                    ("gpt-4o-mini", "OpenAI · 快"),
-                ]),
-            ]
-        """
+        """内部实现。"""
         self._groups = groups

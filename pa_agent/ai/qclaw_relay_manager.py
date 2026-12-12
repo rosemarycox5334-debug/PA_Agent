@@ -71,7 +71,7 @@ def _probe_relay_health(port: int, *, timeout: float = 1.5) -> bool:
 def _minimal_upstream_payload() -> dict:
     """Payload shape that QClaw's internal proxy accepted in prior tests."""
     return {
-        "model": "pool-deepseek-v4-flash",
+        "model": "pool-b",
         "messages": [{"role": "user", "content": "hi"}],
         "max_tokens": 50,
         "stream": False,

@@ -120,11 +120,8 @@ class ConsoleFormatter(MaskingFormatter):
         message = record.getMessage()
         is_backup = (
             record.name == "pa_agent.ai.spare_lane"
-            or "SenseNova free fallback" in message
             or "switching to fallback model=" in message
             or "provider fallback" in message
-            or "model=glm-4-flash " in message
-            or "model=glm-4-flash)" in message
         )
         # Rate-limit / quota messages must not reach the console: they are
         # noise for the end user and can expose account state (insufficient

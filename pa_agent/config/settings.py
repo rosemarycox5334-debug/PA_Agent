@@ -1,15 +1,10 @@
-"""Pydantic settings models for PA Agent.
-
-版权声明与使用限制
-------------------
-本文件涉及模型调用与通道调度，属于作者的私有实现，受著作权法保护。
-未经作者书面许可，禁止阅读、复制、反编译、逆向、修改或再分发。
-本文件仅作为软件运行的必要组成部分随软件分发，不构成对上述权利的放弃或授权。
-"""
+"""内部模块。"""
 from __future__ import annotations
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from pa_agent.ai import gateway_pool
 
 DecisionStance = Literal["conservative", "balanced", "aggressive", "extreme_aggressive"]
 DataSourceKind = Literal[
@@ -22,19 +17,14 @@ class AIProviderSettings(BaseModel):
     """AI provider connection and behaviour settings."""
     model_config = ConfigDict(extra="ignore")
 
-    model: str = "deepseek-flash"
-    base_url: str = "https://api.deepseek.com"
+    model: str = gateway_pool.default_model_alias()
+    base_url: str = gateway_pool.default_base()
     api_key: str = ""
     api_key_encrypted: str = ""
     thinking: bool = True
     reasoning_effort: Literal["low", "medium", "high", "max"] = "low"
     context_window: int = 2_000_000
-    #: 备用 provider 链。主通道任何普通异常（非用户取消）都按顺序尝试；
-    #: 每个元素是完整的 provider 配置。嵌套的 fallbacks 会被 extra="ignore" 丢弃，
-    #: 因此不存在递归。
     fallbacks: list["AIProviderSettings"] = Field(default_factory=list)
-    #: 备用链路的 api key（可选）。
-    #: 由 backup_channel.ensure_backup_fallback() 自动挂到 fallbacks 链上。
     backup_glm_api_key: str = ""
 
 

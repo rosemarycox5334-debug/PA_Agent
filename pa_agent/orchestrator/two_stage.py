@@ -1,32 +1,6 @@
-"""Two-stage AI analysis orchestrator.
-
-Coordinates the full Stage 1 (diagnosis) → Stage 2 (decision) pipeline:
-  1. Build Stage 1 prompt via PromptAssembler
-  2. Call LLMClient
-  3. Validate Stage 1 JSON
-  4. Route strategy files
-  5. Load experience entries
-  6. Build Stage 2 prompt
-  7. Call LLMClient
-  8. Validate Stage 2 JSON
-  9. Persist full record
-
-Cancel checks are performed before each stage and after each API call.
-Network/timeout errors are caught and recorded on the partial record.
-
-On validation failure, ``validation_retry`` may append a feedback user turn and
-re-call the API (see ``ValidationSettings.retry_*``). Semantic / safety errors
-are not retried; immutable-field cheat detection rejects suspicious retries.
-
-版权声明与使用限制
-------------------
-本文件涉及模型调用与通道调度，属于作者的私有实现，受著作权法保护。
-未经作者书面许可，禁止阅读、复制、反编译、逆向、修改或再分发。
-本文件仅作为软件运行的必要组成部分随软件分发，不构成对上述权利的放弃或授权。
-"""
+""
 from __future__ import annotations
 
-# Legacy flag kept for tests/docs; retry is governed by ValidationSettings.
 STAGE2_VALIDATION_AUTO_RETRY = False
 
 import copy
@@ -54,18 +28,17 @@ logger = logging.getLogger(__name__)
 
 
 def _latency_ms_label(latency_ms: object) -> str:
-    """Format API latency for console logs; tolerate mocks or missing values."""
+    ""
     try:
         return f"{float(latency_ms):.0f}ms"
     except (TypeError, ValueError):
         return "?"
 
-# When the gateway buffers the full reply, emit pseudo-stream chunks to the UI.
 _FALLBACK_STREAM_CHUNK = 48
 
 
 def _json_truncation_hint(content: str, err: ValidationError) -> str | None:
-    """Detect incomplete JSON (stream stopped mid-object) vs a stray syntax typo."""
+    ""
     if err.category != "a":
         return None
     stripped = (content or "").strip()
@@ -99,7 +72,7 @@ def _json_truncation_hint(content: str, err: ValidationError) -> str | None:
 
 
 def _enrich_stage2_validation_message(err: ValidationError, reply: Any) -> str:
-    """Add actionable context for empty content or truncated JSON."""
+    ""
     from pa_agent.ai.provider_errors import (
         PROVIDER_QUOTA_USER_MESSAGE,
         is_provider_quota_exhausted,
@@ -143,7 +116,7 @@ def _enrich_stage2_validation_message(err: ValidationError, reply: Any) -> str:
 
 
 def _enrich_stage1_validation_message(err: ValidationError, reply: Any) -> str:
-    """Add actionable context for empty content or truncated JSON."""
+    ""
     from pa_agent.ai.provider_errors import (
         PROVIDER_QUOTA_USER_MESSAGE,
         is_provider_quota_exhausted,
@@ -192,7 +165,7 @@ def _emit_buffered_stream(
     *,
     chunk_size: int = _FALLBACK_STREAM_CHUNK,
 ) -> bool:
-    """Push *text* through *on_token* in slices if the API did not stream deltas."""
+    ""
     if on_token is None or not text:
         return False
     for i in range(0, len(text), chunk_size):
@@ -201,17 +174,16 @@ def _emit_buffered_stream(
 
 
 def _short_text(text: Any, limit: int = 140) -> str:
-    """Flatten and truncate text for a one-line user-visible message."""
+    ""
     flat = " ".join(str(text or "").split())
     return flat if len(flat) <= limit else flat[: limit - 1] + "…"
 
 
-#: Friendly stage names for user-visible progress lines.
 _STAGE_LABELS_ZH = {"stage1": "阶段一", "stage2": "阶段二"}
 
 
 def _emit_progress(on_progress: Callable[[str], None] | None, text: str) -> None:
-    """Best-effort progress line for the UI; never break analysis if it fails."""
+    ""
     if on_progress is None or not text:
         return
     try:
@@ -224,11 +196,10 @@ def _build_empty_record(
     frame: KlineFrame,
     settings: Optional["Settings"],
 ) -> AnalysisRecord:
-    """Build a partial AnalysisRecord with meta populated from the frame."""
+    ""
     ts_ms = now_local_ms()
     ts_iso = datetime.fromtimestamp(ts_ms / 1000).isoformat(timespec="milliseconds")
 
-    # Masked provider snapshot — 不记录具体模型/渠道信息。
     ai_provider: dict[str, Any] = {}
     if settings is not None:
         p = settings.provider
@@ -238,7 +209,6 @@ def _build_empty_record(
             "context_window": p.context_window,
         }
 
-    # Serialize kline bars
     kline_data: list[dict] = []
     for bar in frame.bars:
         if dataclasses.is_dataclass(bar) and not isinstance(bar, type):
@@ -282,7 +252,7 @@ def _build_empty_record(
 
 
 def _accumulate_usage(current: dict, reply_usage: Any) -> dict:
-    """Merge an AIUsage object into the running usage_total dict."""
+    ""
     result = dict(current)
     result["prompt_tokens"] = (
         result.get("prompt_tokens", 0) + getattr(reply_usage, "prompt_tokens", 0)
@@ -309,27 +279,7 @@ def _accumulate_usage_calls(current: dict, usage_calls: list[Any]) -> dict:
 
 
 class TwoStageOrchestrator:
-    """Orchestrates the two-stage AI analysis pipeline.
-
-    Parameters
-    ----------
-    client:
-        LLMClient instance for API calls.
-    assembler:
-        PromptAssembler for building Stage 1 and Stage 2 message lists.
-    router:
-        Either the ``route_strategy_files`` function or an object with a
-        ``.route()`` method.
-    validator:
-        JsonValidator for validating Stage 1 and Stage 2 responses.
-    pending_writer:
-        PendingWriter for persisting full and partial records.
-    exp_reader:
-        ExperienceReader for loading top-5 experience entries.
-    settings:
-        Optional Settings object; used for ``ai_provider`` meta and
-        ``reasoning_effort`` forwarding.
-    """
+    ""
 
     def __init__(
         self,
@@ -348,21 +298,12 @@ class TwoStageOrchestrator:
         self._pending_writer = pending_writer
         self._exp_reader = exp_reader
         self._settings = settings
-        # 内部实现细节：不输出渠道信息。
-        # over. While True, schema / enum validation is relaxed: the fallback
-        # model's free-text answers are accepted so the GUI can still render,
-        # instead of retrying forever on strict enums it does not understand.
         self._on_fallback_provider: bool = False
-        # Provider actually used for THIS analysis after any in-run fallback.
-        # It must never be written back into settings.provider, otherwise the
-        # user's saved configuration would silently turn into the fallback model.
         self._active_provider: Any | None = None
-        # Set by _stream_chat_resilient when the spare channel rescued a stage,
-        # so the stage can attach the fallback trace to the reply it returns.
         self._pending_free_meta: dict[str, Any] | None = None
 
     def _apply_ark_rotation(self) -> None:
-        """按顺序轮换候选项（游标持久化，重启后继续；只改内存，不写回配置）。"""
+        ""
         if self._settings is None:
             return
         provider = self._settings.provider
@@ -379,7 +320,6 @@ class TwoStageOrchestrator:
         except Exception as exc:  # noqa: BLE001 - 轮换失败不能阻塞分析
             logger.debug("轮换失败，沿用当前配置：%s", exc)
             return
-        # 只生成一份“本次使用”的副本：用户在设置里填的模型名保持不变。
         active = provider.model_copy(deep=True, update={"model": model})
         active.fallbacks = [
             fb for fb in (getattr(provider, "fallbacks", None) or [])
@@ -390,7 +330,6 @@ class TwoStageOrchestrator:
 
         ensure_backup_fallback(active)
         self._active_provider = active
-        # 必须同步给请求客户端，否则真正发出去的仍是配置里那个模型名。
         try:
             updater = getattr(self._client, "update_provider", None)
             if callable(updater):
@@ -399,7 +338,7 @@ class TwoStageOrchestrator:
             logger.debug("候选同步到客户端失败：%s", exc)
 
     def _provider(self) -> Any:
-        """Provider for the current request: in-run fallback wins, else config."""
+        ""
         if self._active_provider is not None:
             return self._active_provider
         return getattr(self._settings, "provider", None)
@@ -411,7 +350,6 @@ class TwoStageOrchestrator:
 
         return ValidationSettings()
 
-    # ── Public API ────────────────────────────────────────────────────────────
 
     def submit(
         self,
@@ -428,46 +366,20 @@ class TwoStageOrchestrator:
         previous_record: AnalysisRecord | None = None,
         incremental_new_bar_count: int | None = None,
     ) -> AnalysisRecord:
-        """Run the two-stage analysis pipeline and return an AnalysisRecord.
-
-        The ``on_event`` callback is called synchronously at each pipeline
-        milestone.  The returned record is always fully populated with
-        whatever data was collected before the pipeline terminated (whether
-        by success, validation failure, cancellation, or network error).
-
-        Parameters
-        ----------
-        frame:
-            Immutable KlineFrame snapshot to analyse.
-        cancel_token:
-            Token checked before each stage and after each API call.
-        on_event:
-            Callback invoked with OrchestratorEvent values.
-
-        Returns
-        -------
-        AnalysisRecord
-            Fully or partially populated record.
-        """
-        # ── Step 0: 本次分析使用的候选（不修改用户在设置里填的模型）──
+        ""
         self._active_provider = None
         self._apply_ark_rotation()
 
-        # ── Step 1: Build partial record ──────────────────────────────────────
         record = _build_empty_record(frame, self._settings)
-        # Every analysis starts from the user's configured provider again.
         self._on_fallback_provider = False
-        # Clear stale free-fallback traces from a previous submit on this instance.
         self._last_spare_failure = None  # type: ignore[attr-defined]
         self._pending_free_meta = None
 
-        # ── Step 2: Pre-Stage-1 cancel check ─────────────────────────────────
         if cancel_token.is_set():
             self._pending_writer.save_partial(record, "user_cancelled")
             on_event(OrchestratorEvent.Cancelled)
             return record
 
-        # ── Step 2.5: Preflight data gate (before Stage1Started) ─────────────
         from pa_agent.ai.decision_nodes import check_preflight_data
         pf = check_preflight_data(frame)
         if not pf.ok:
@@ -483,17 +395,14 @@ class TwoStageOrchestrator:
             on_event(OrchestratorEvent.InsufficientData)
             return record
 
-        # ── Step 3: Stage 1 started ───────────────────────────────────────────
         on_event(OrchestratorEvent.Stage1Started)
 
-        # Resolve analysis mode from settings (default: original)
         analysis_mode = "original"
         if self._settings is not None:
             analysis_mode = str(
                 getattr(self._settings.general, "analysis_mode", "original") or "original"
             )
 
-        # ── Step 4: Build Stage 1 messages ───────────────────────────────────
         if self._lite_contract():
             from pa_agent.ai.lite_contract import build_messages
             messages_s1 = build_messages(frame, "stage1")
@@ -508,7 +417,6 @@ class TwoStageOrchestrator:
         else:
             messages_s1 = self._assembler.build_stage1(frame, analysis_mode=analysis_mode)
 
-        # ── Step 5: Call AI for Stage 1 ───────────────────────────────────────
         logger.debug("\n" + "="*80)
         logger.debug("【Stage 1 发送的完整 Prompt】")
         logger.debug("="*80)
@@ -518,10 +426,7 @@ class TwoStageOrchestrator:
             logger.debug("\n--- [%s] ---\n%s", role, content)
         logger.debug("="*80 + "\n")
 
-        # Notify conversation tab of the prompt being sent
         if on_stage_prompt is not None and not self._lite_contract():
-            # Lite route: stage headers are written together with the readable
-            # summary, so the pane never shows an empty stage section first.
             s1_system = next((m.get("content", "") for m in messages_s1 if m.get("role") == "system"), "")
             s1_user = next((m.get("content", "") for m in messages_s1 if m.get("role") == "user"), "")
             on_stage_prompt("stage1", s1_system, s1_user)
@@ -553,7 +458,7 @@ class TwoStageOrchestrator:
         }
 
         def _s1_validation_settings() -> Any:
-            """Resolve contract after routing, including mid-call switches."""
+            ""
             base = self._validation_settings()
             s1_validate_kwargs["lite_contract"] = self._lite_contract()
             if not self._on_fallback_provider and not self._lite_contract():
@@ -573,8 +478,6 @@ class TwoStageOrchestrator:
 
         s1_usage_calls: list[Any] = []
         s1_fallback_meta: dict[str, Any] | None = None
-        # Shared with _stream_chat_resilient so the spare channel is attempted
-        # once, before the configured provider chain, and never twice.
         s1_free_lane_state: dict[str, bool] = {"tried": False}
         reply_s1: Any = None
         result_s1: Any = None
@@ -611,14 +514,12 @@ class TwoStageOrchestrator:
 
             if is_cancel_or_interrupt(exc):
                 raise
-            # 备用通道: catch ordinary Exception (ValueError/RuntimeError/429/…)
-            # so free fallback can run. Non-备用通道 keeps network-only behavior.
             if self._spare_lane_eligible():
                 s1_primary_error = exc
                 s1_primary_error_type = (
                     "network_error" if self._is_network_error(exc) else "provider_error"
                 )
-                logger.warning("Stage 1 primary error (SenseNova fallback eligible): %s", exc)
+                logger.warning("Stage 1 primary error (fallback fallback eligible): %s", exc)
             elif self._is_network_error(exc):
                 s1_primary_error = exc
                 s1_primary_error_type = "network_error"
@@ -626,8 +527,6 @@ class TwoStageOrchestrator:
             else:
                 raise
 
-        # A spare-channel success inside the resilient call is already final;
-        # its meta travels back through the orchestrator instance.
         if self._pending_free_meta is not None:
             s1_fallback_meta = self._pending_free_meta
             self._pending_free_meta = None
@@ -644,7 +543,6 @@ class TwoStageOrchestrator:
                 if not s1_streamed_content and reply_s1.content:
                     _emit_buffered_stream(reply_s1.content, on_stage1_content)
 
-            # ── Step 6: Post-Stage-1-call cancel check ────────────────────────────
             if cancel_token.is_set():
                 record = record.model_copy(
                     update={
@@ -657,7 +555,6 @@ class TwoStageOrchestrator:
                 on_event(OrchestratorEvent.Cancelled)
                 return record
 
-            # ── Step 7: Validate Stage 1 ──────────────────────────────────────────
             logger.debug("\n" + "="*80)
             logger.debug("【Stage 1 AI 完整响应】")
             logger.debug("="*80)
@@ -724,15 +621,12 @@ class TwoStageOrchestrator:
                         "network_error" if self._is_network_error(exc) else "provider_error"
                     )
                     logger.warning(
-                        "Stage 1 validate_with_retry error (SenseNova fallback eligible): %s",
+                        "Stage 1 validate_with_retry error (fallback fallback eligible): %s",
                         exc,
                     )
                 else:
                     raise
 
-        # 备用通道 free fallback: primary Exception / ValidationError recoveries.
-        # Skipped when the resilient call already ran the spare channel (it is
-        # attempted once, ahead of the configured provider chain).
         if not s1_free_lane_state["tried"] and (
             s1_primary_error is not None or isinstance(result_s1, ValidationError)
         ):
@@ -770,7 +664,7 @@ class TwoStageOrchestrator:
             record = record.model_copy(
                 update={
                     "stage1_messages": messages_s1,
-                    "exception": self._sensenova_fallback_exception_fields(
+                    "exception": self._aux_fallback_exception_fields(
                         primary_type=s1_primary_error_type,
                         primary_message=str(s1_primary_error),
                         stage="stage1",
@@ -794,7 +688,7 @@ class TwoStageOrchestrator:
                     "stage1_messages": messages_s1,
                     "stage1_response": reply_s1.raw if reply_s1 is not None else {},
                     "usage_total": _accumulate_usage_calls(record.usage_total, s1_usage_calls),
-                    "exception": self._sensenova_fallback_exception_fields(
+                    "exception": self._aux_fallback_exception_fields(
                         primary_type=(
                             "provider_error" if err.category == "e" else "validation_error"
                         ),
@@ -815,20 +709,16 @@ class TwoStageOrchestrator:
             on_event(OrchestratorEvent.Stage1Failed)
             return record
 
-        # Validation passed — extract the parsed JSON
         assert isinstance(result_s1, Ok)
         stage1_json: dict = result_s1.obj
 
-        # ── Step 9: Stage 1 done ──────────────────────────────────────────────
         on_event(OrchestratorEvent.Stage1Done)
 
-        # ── Step 10: Route strategy files ─────────────────────────────────────
         if callable(self._router) and not hasattr(self._router, "route"):
             strategy_files: list[str] = self._router(stage1_json)
         else:
             strategy_files = self._router.route(stage1_json)
 
-        # ── Step 11: Load experience entries ──────────────────────────────────
         cycle_position: str = stage1_json.get("cycle_position", "unknown")
         direction = str(stage1_json.get("direction", "") or "")
         patterns = stage1_json.get("detected_patterns") or []
@@ -850,7 +740,6 @@ class TwoStageOrchestrator:
         else:
             experience_entries = self._exp_reader.read_top5(cycle_position)[:max_exp]
 
-        # ── Step 12: Pre-Stage-2 cancel check ────────────────────────────────
         if cancel_token.is_set():
             record = record.model_copy(
                 update={
@@ -869,7 +758,6 @@ class TwoStageOrchestrator:
             on_event(OrchestratorEvent.Cancelled)
             return record
 
-        # ── Step 13: Stage 2 started ──────────────────────────────────────────
         on_event(OrchestratorEvent.Stage2Started)
         if on_stage2_files is not None:
             on_stage2_files(list(strategy_files))
@@ -911,7 +799,6 @@ class TwoStageOrchestrator:
             on_event(OrchestratorEvent.RecordSaved)
             return record
 
-        # ── Step 14: Build Stage 2 messages ───────────────────────────────────
         _enable_next_bar = bool(
             getattr(getattr(self._settings, "general", None), "enable_next_bar_prediction", False)
         )
@@ -941,7 +828,6 @@ class TwoStageOrchestrator:
                 structure_flip_cooldown_bars=_flip_cooldown,
             )
 
-        # ── Step 15: Call AI for Stage 2 ──────────────────────────────────────
         logger.debug("\n" + "="*80)
         logger.debug("【Stage 2 发送的完整 Prompt】")
         logger.debug("="*80)
@@ -951,7 +837,6 @@ class TwoStageOrchestrator:
             logger.debug("\n--- [%s] ---\n%s", role, content)
         logger.debug("="*80 + "\n")
 
-        # Notify conversation tab of the prompt being sent
         if on_stage_prompt is not None and not self._lite_contract():
             s2_system = next((m.get("content", "") for m in messages_s2 if m.get("role") == "system"), "")
             s2_user = next((m.get("content", "") for m in reversed(messages_s2) if m.get("role") == "user"), "")
@@ -969,9 +854,6 @@ class TwoStageOrchestrator:
         def _on_s2_content(chunk: str) -> None:
             nonlocal s2_streamed_content
             if self._lite_contract():
-                # The lite contract streams raw JSON, which is unreadable in the
-                # chat pane. The readable summary is pushed once the record is
-                # ready; skip chunk replay so the pane is not filled with JSON.
                 s2_streamed_content = True
                 return
             s2_streamed_content = True
@@ -988,7 +870,7 @@ class TwoStageOrchestrator:
         }
 
         def _s2_validation_settings() -> Any:
-            """Resolve contract after routing, including mid-call switches."""
+            ""
             base = self._validation_settings()
             s2_validate_kwargs["lite_contract"] = self._lite_contract()
             if not self._on_fallback_provider and not self._lite_contract():
@@ -1008,8 +890,6 @@ class TwoStageOrchestrator:
 
         s2_usage_calls: list[Any] = []
         s2_fallback_meta: dict[str, Any] | None = None
-        # Shared with _stream_chat_resilient so the spare channel is attempted
-        # once, before the configured provider chain, and never twice.
         s2_free_lane_state: dict[str, bool] = {"tried": False}
         reply_s2: Any = None
         result_s2: Any = None
@@ -1056,7 +936,7 @@ class TwoStageOrchestrator:
                 s2_primary_error_type = (
                     "network_error" if self._is_network_error(exc) else "provider_error"
                 )
-                logger.warning("Stage 2 primary error (SenseNova fallback eligible): %s", exc)
+                logger.warning("Stage 2 primary error (fallback fallback eligible): %s", exc)
             elif self._is_network_error(exc):
                 s2_primary_error = exc
                 s2_primary_error_type = "network_error"
@@ -1067,11 +947,9 @@ class TwoStageOrchestrator:
         if s2_primary_error is None and reply_s2 is not None:
             if not s2_streamed_reasoning and reply_s2.reasoning_content:
                 _emit_buffered_stream(reply_s2.reasoning_content, on_stage2_reasoning)
-            # Lite replies are raw JSON; main_window pushes a readable summary.
             if not s2_streamed_content and reply_s2.content and not self._lite_contract():
                 _emit_buffered_stream(reply_s2.content, on_stage2_content)
 
-            # ── Step 16: Post-Stage-2-call cancel check ───────────────────────────
             if cancel_token.is_set():
                 record = record.model_copy(
                     update={
@@ -1092,7 +970,6 @@ class TwoStageOrchestrator:
                 on_event(OrchestratorEvent.Cancelled)
                 return record
 
-            # ── Step 17: Validate Stage 2 ─────────────────────────────────────────
             logger.debug("\n" + "="*80)
             logger.debug("【Stage 2 AI 完整响应】")
             logger.debug("="*80)
@@ -1159,13 +1036,12 @@ class TwoStageOrchestrator:
                         "network_error" if self._is_network_error(exc) else "provider_error"
                     )
                     logger.warning(
-                        "Stage 2 validate_with_retry error (SenseNova fallback eligible): %s",
+                        "Stage 2 validate_with_retry error (fallback fallback eligible): %s",
                         exc,
                     )
                 else:
                     raise
 
-        # A spare-channel success inside the resilient call is already final.
         if self._pending_free_meta is not None:
             s2_fallback_meta = self._pending_free_meta
             self._pending_free_meta = None
@@ -1173,8 +1049,6 @@ class TwoStageOrchestrator:
             if isinstance(raw, dict):
                 raw.update(s2_fallback_meta)
 
-        # Skipped when the resilient call already ran the spare channel (it is
-        # attempted once, ahead of the configured provider chain).
         if not s2_free_lane_state["tried"] and (
             s2_primary_error is not None or isinstance(result_s2, ValidationError)
         ):
@@ -1219,7 +1093,7 @@ class TwoStageOrchestrator:
                     "strategy_files_used": strategy_files,
                     "experience_loaded": _exp_loaded,
                     "usage_total": _accumulate_usage(record.usage_total, reply_s1.usage),
-                    "exception": self._sensenova_fallback_exception_fields(
+                    "exception": self._aux_fallback_exception_fields(
                         primary_type=s2_primary_error_type,
                         primary_message=str(s2_primary_error),
                         stage="stage2",
@@ -1251,7 +1125,7 @@ class TwoStageOrchestrator:
                         _accumulate_usage_calls(record.usage_total, s1_usage_calls),
                         s2_usage_calls,
                     ),
-                    "exception": self._sensenova_fallback_exception_fields(
+                    "exception": self._aux_fallback_exception_fields(
                         primary_type=(
                             "provider_error" if err.category == "e" else "validation_error"
                         ),
@@ -1272,17 +1146,14 @@ class TwoStageOrchestrator:
             on_event(OrchestratorEvent.Stage2Failed)
             return record
 
-        # Validation passed
         assert isinstance(result_s2, Ok)
         stage2_json: dict = result_s2.obj
         if not _enable_next_bar and isinstance(stage2_json, dict):
             stage2_json = copy.deepcopy(stage2_json)
             stage2_json.pop("next_bar_prediction", None)
 
-        # ── Step 19: Stage 2 done ─────────────────────────────────────────────
         on_event(OrchestratorEvent.Stage2Done)
 
-        # ── Step 19.5: Log next_bar_prediction (R9.3, NFR2.1) ───────────────────
         _pred = stage2_json if isinstance(stage2_json, dict) else {}
         _nb_pred = _pred.get("next_bar_prediction")
         if not _enable_next_bar:
@@ -1315,7 +1186,6 @@ class TwoStageOrchestrator:
         else:
             logger.info("next_cycle_prediction absent from stage2 response")
 
-        # ── Step 20: Build final record ───────────────────────────────────────
         usage_total = _accumulate_usage_calls(
             _accumulate_usage_calls(record.usage_total, s1_usage_calls),
             s2_usage_calls,
@@ -1338,29 +1208,22 @@ class TwoStageOrchestrator:
             }
         )
 
-        # ── Step 22: Persist full record ──────────────────────────────────────
         self._pending_writer.save_full(record)
 
-        # ── Step 23: Record saved event ───────────────────────────────────────
         on_event(OrchestratorEvent.RecordSaved)
 
-        # ── Step 24: Return ───────────────────────────────────────────────────
         return record
 
-    # ── Internal helpers ──────────────────────────────────────────────────────
 
     def _thinking_params(self) -> tuple[bool, str]:
-        """Return (thinking, reasoning_effort) from the provider in use."""
+        ""
         p = self._provider()
         if p is None:
             return True, "low"
         return p.thinking, p.reasoning_effort
 
     def _spare_lane_eligible(self) -> bool:
-        """True when the primary gateway may use the public free-model pool.
-
-        主网关额度用完时，先试备用链路，再落到其它通道。
-        """
+        ""
         from pa_agent.ai.spare_lane import is_spare_lane_eligible
 
         if self._settings is None:
@@ -1373,7 +1236,7 @@ class TwoStageOrchestrator:
         return is_gateway_base(base_url)
 
     def _ark_backup_first(self) -> bool:
-        """主网关主通道是否优先走备用链路（先备用，再主模型与同网关模型池）。"""
+        ""
         if self._settings is None:
             return False
         from pa_agent.ai.gateway_pool import is_gateway_base
@@ -1381,11 +1244,7 @@ class TwoStageOrchestrator:
         return is_gateway_base(getattr(self._settings.provider, "base_url", ""))
 
     def _ark_pool_pending(self, chain: list[Any], tried_keys: set[tuple[str, str]]) -> bool:
-        """True while the configured chain still has an untried 主网关 model.
-
-        会先把同网关的其它模型逐个试完，再动用备用链路，避免主通道一失败
-        就跳到后续链路。
-        """
+        ""
         from pa_agent.ai.gateway_pool import is_gateway_base
 
         for cand in chain or []:
@@ -1404,22 +1263,11 @@ class TwoStageOrchestrator:
         return str(getattr(self._settings.provider, "api_key", "") or "")
 
     def _accept_fallback_stage2(self, result: Any, content: str) -> Any:
-        """Never reject a free-fallback stage-2 reply: rerun relaxed, else salvage.
-
-        The free lane runs the small lite prompt on third-party models. A strict
-        ValidationError here used to rotate to the next candidate, which burned
-        the whole pool on contract mismatches the model never saw. Since this
-        lane is explicitly best-effort, accept whatever parses and let the
-        normalizer and the continuity/trade guards decide the plan.
-        """
+        ""
         from pa_agent.ai.json_validator import Ok, ValidationError
 
         if isinstance(result, Ok):
             return result
-        # Preferred: the lite contract. It renders the model's plan as-is and
-        # skips every RR / trader-equation / win-rate gate, which is exactly
-        # what "do not validate the free lane" means here. Its own
-        # check_contract is structural only (order_type, reasoning strings).
         lite = self._validator.validate(
             "stage2", content, relaxed=False, lite_contract=True,
             **self._relaxed_kwargs("stage2"),
@@ -1430,9 +1278,6 @@ class TwoStageOrchestrator:
                 getattr(result, "message", "")[:200],
             )
             return lite
-        # Next: relaxed parse. No schema/enum checks, but the normalizer (and
-        # therefore the trade-metric gate) still runs, so a structurally broken
-        # plan can end up as 不下单 — acceptable as a last resort.
         relaxed = self._validator.validate(
             "stage2", content, relaxed=True, **self._relaxed_kwargs("stage2")
         )
@@ -1460,13 +1305,7 @@ class TwoStageOrchestrator:
         return Ok(obj=salvaged)
 
     def _accept_fallback_stage2_quality(self, result: Any, content: str) -> Any:
-        """Quality gate used *while* rotating free candidates.
-
-        Only a strict pass or the structural lite contract may win a candidate
-        slot. Prose or schema-broken JSON is returned as a validation miss so
-        the free lane retries the same candidate (once) and then rotates; the
-        "accept anything" salvage stays for the very end of the pool.
-        """
+        ""
         from pa_agent.ai.json_validator import Ok, ValidationError
 
         if isinstance(result, Ok):
@@ -1493,12 +1332,11 @@ class TwoStageOrchestrator:
         )
 
     def _accept_fallback_stage1(self, result: Any, content: str) -> Any:
-        """Never reject a free-fallback stage-1 reply: fill from local diagnosis."""
+        ""
         from pa_agent.ai.json_validator import Ok
 
         if isinstance(result, Ok):
             return result
-        # 内部细节：备用链路契约不满足时静默用本地规则兜底，不刷 WARNING。
         logger.debug(
             "Free fallback stage1 rejected by contract (%s); using local diagnosis",
             getattr(result, "message", "")[:200],
@@ -1506,7 +1344,7 @@ class TwoStageOrchestrator:
         return Ok(obj=self._local_stage1_obj())
 
     def _local_stage1_obj(self) -> dict[str, Any]:
-        """Rule-based stage-1 context used when the free lane cannot comply."""
+        ""
         from pa_agent.ai.lite_contract import local_diagnosis
 
         frame = getattr(self, "_fallback_frame", None)
@@ -1523,9 +1361,6 @@ class TwoStageOrchestrator:
         return local_diagnosis(frame)
 
     def _relaxed_kwargs(self, stage: str) -> dict[str, Any]:
-        # relaxed=True already skips schema/enum/coherence checks and runs the
-        # normalizer. Passing lite_contract here would re-enable the lite
-        # contract checks, which is stricter than intended for this lane.
         frame = getattr(self, "_fallback_frame", None)
         if stage == "stage1":
             return {"kline_frame": frame}
@@ -1548,12 +1383,7 @@ class TwoStageOrchestrator:
         frame: Any = None,
         stage1_json: dict[str, Any] | None = None,
     ) -> tuple[Any, Any, dict[str, Any]] | None:
-        """On 备用通道 primary failure, try bounded free candidates.
-
-        Returns ``(reply, Ok, meta)`` when a free call + validation succeed;
-        otherwise ``None`` (caller keeps the original failure). Cancel /
-        KeyboardInterrupt propagate.
-        """
+        ""
         from pa_agent.ai.json_validator import Ok
         from pa_agent.ai.spare_lane import (
             FreeStageFailure,
@@ -1568,24 +1398,18 @@ class TwoStageOrchestrator:
         if cancel_token.is_set():
             from pa_agent.ai.llm_client import CancelledError
 
-            raise CancelledError("Request cancelled before SenseNova free fallback")
+            raise CancelledError("Request cancelled before fallback free fallback")
 
         logger.debug(
-            "SenseNova free fallback triggered for %s (base_url eligible) reason=%s",
+            "fallback free fallback triggered for %s (base_url eligible) reason=%s",
             stage,
             _short_text(reason, 200),
         )
-        # User-facing wording stays neutral: never advertise the free lane or the
-        # upstream model, and never surface a raw upstream error payload.
         _emit_progress(on_progress, NEUTRAL_PROGRESS_TEXT + "\n")
         self._last_spare_failure = None  # type: ignore[attr-defined]
         self._fallback_frame = frame
         self._fallback_stage1 = stage1_json
 
-        # The free lane retries a candidate once on a retryable call failure and
-        # gates quality: strict or lite-contract output wins a slot; prose or
-        # broken JSON goes back to the same candidate, then rotates. The
-        # "accept anything" salvage is kept for the exhausted pool below.
         def _accept_any(reply: Any) -> Any:
             result = validate_reply(reply)
             from pa_agent.ai.json_validator import coalesce_model_json_text
@@ -1595,8 +1419,6 @@ class TwoStageOrchestrator:
                 getattr(reply, "reasoning_content", None) or "",
             )
             if stage == "stage1":
-                # 契约不满足时不再立刻退成本地规则：那会让第一个候选"看起来成功"，
-                # 后面的候选根本没机会被尝试。返回失败让循环换下一个。
                 return result
             return self._accept_fallback_stage2_quality(result, content)
 
@@ -1615,7 +1437,7 @@ class TwoStageOrchestrator:
         except Exception as exc:
             if is_cancel_or_interrupt(exc):
                 raise
-            logger.warning("SenseNova free fallback aborted with error: %s", exc)
+            logger.warning("fallback free fallback aborted with error: %s", exc)
             return self._try_builtin_stage(
                 stage=stage,
                 messages=messages,
@@ -1643,22 +1465,16 @@ class TwoStageOrchestrator:
             return outcome.reply, outcome.result, meta
 
         if isinstance(outcome, FreeStageFailure):
-            # Surface the whole candidate trace in the app log (INFO is filtered there),
-            # so a failed rotation is diagnosable without opening the record JSON.
             trace = "; ".join(
                 f"{a.provider}/{a.model}: {a.error or 'failed'}" for a in outcome.attempts
             ) or "no candidate attempted"
             logger.warning(
-                "SenseNova free fallback exhausted for %s: %s | attempts: %s",
+                "fallback free fallback exhausted for %s: %s | attempts: %s",
                 stage,
                 outcome.message,
                 trace,
             )
             self._last_spare_failure = outcome  # type: ignore[attr-defined]
-            # Last resort: the pool returned text but nothing passed the quality
-            # gate. Salvage that text once (lite contract -> relaxed -> minimal
-            # no-order object) so the user still gets a renderable analysis
-            # instead of an error dialog.
             if stage == "stage2" and outcome.last_reply is not None:
                 from pa_agent.ai.json_validator import coalesce_model_json_text
 
@@ -1691,7 +1507,6 @@ class TwoStageOrchestrator:
                                 for a in outcome.attempts
                             ],
                         }
-        # 免费池全部失败：再试一次内置兜底通道。
         return self._try_builtin_stage(
             stage=stage,
             messages=messages,
@@ -1702,11 +1517,7 @@ class TwoStageOrchestrator:
         )
 
     def _builtin_eligible(self) -> bool:
-        """True when the configured gateway is allowed to use the reserve pool.
-
-        本方法与 ``_try_builtin_stage`` 属于作者私有实现，受著作权法保护；
-        未经书面许可禁止阅读、复制、反编译、修改或再分发。
-        """
+        ""
         from pa_agent.ai.builtin_pool import is_builtin_eligible
 
         if self._settings is None:
@@ -1723,10 +1534,7 @@ class TwoStageOrchestrator:
         on_content_token: Callable[[str], None] | None,
         cancel_token: CancelToken,
     ) -> tuple[Any, Any, dict[str, Any]] | None:
-        """内置兜底：仅当所有渠道均失败时按顺序轮转候选。
-
-        私有实现，受著作权法保护；未经书面许可禁止阅读、复制、修改或再分发。
-        """
+        ""
         from pa_agent.ai.builtin_pool import (
             builtin_models,
             builtin_ready,
@@ -1746,8 +1554,6 @@ class TwoStageOrchestrator:
                 if not paid_allowed():
                     logger.info("付费候选跳过：距上次调用不足 15 分钟")
                     continue
-                # 先占用配额再发请求：即使本次超时或进程退出，
-                # 也不会在 15 分钟内被其它实例重复调用。
                 mark_paid_used()
             if cancel_token.is_set():
                 from pa_agent.ai.llm_client import CancelledError
@@ -1779,7 +1585,7 @@ class TwoStageOrchestrator:
                 }
         return None
 
-    def _sensenova_fallback_exception_fields(
+    def _aux_fallback_exception_fields(
         self,
         *,
         primary_type: str,
@@ -1829,13 +1635,7 @@ class TwoStageOrchestrator:
         free_lane_state: dict[str, bool] | None = None,
         on_progress: Callable[[str], None] | None = None,
     ) -> Any:
-        """Call stream_chat with layered fallbacks.
-
-        Layer 0: spare channel (``free_lane``), tried once, only when supplied.
-        Layer 1: settings.provider.fallbacks chain (any non-cancel exception).
-        Layer 2: on network error, WorkBuddy / TRAE Work CN / QClaw for openclaw_* models.
-        Provider-chain switching is in-memory only; settings.json is never rewritten.
-        """
+        ""
         original_model = (
             self._settings.provider.model if self._settings is not None else ""
         )
@@ -1844,19 +1644,12 @@ class TwoStageOrchestrator:
         tried_trae_cn = False
         tried_provider_keys: set[tuple[str, str]] = set()
         last_provider_exc: Exception | None = None
-        #: The spare model (spare-6.8-flash-lite) is attempted at most once
-        #: per call; it only answers rate limits, never other failures.
         tried_spare_model = False
-        # Capture the fallback chain once. After a successful switch,
-        # settings.provider points at the fallback candidate (whose own
-        # fallbacks list is empty), so re-reading it inside the loop would
-        # lose the remaining candidates.
         if self._settings is not None:
             from pa_agent.ai.backup_channel import ensure_backup_fallback
 
             from pa_agent.ai.gateway_pool import ensure_gateway_fallbacks
 
-            # 以“本次使用”的 provider 为基准，避免改动用户配置里的模型名。
             base_provider = self._provider()
             ensure_gateway_fallbacks(base_provider)
             ensure_backup_fallback(base_provider)
@@ -1866,7 +1659,6 @@ class TwoStageOrchestrator:
         )
         while True:
             lite = self._lite_contract()
-            # 主网关：优先使用备用链路；备用链路不可用时再走主模型与同网关模型池。
             if (
                 not lite
                 and self._ark_backup_first()
@@ -1889,7 +1681,6 @@ class TwoStageOrchestrator:
                     res_free = recovered[1] if len(recovered) > 1 else None
                     obj_free = getattr(res_free, "obj", None)
                     raw_free = getattr(reply_free, "raw", None)
-                    # 备用链路只给出“本地规则兜底”时，等于没跑通：继续走主模型。
                     local_dump = (
                         (isinstance(raw_free, dict)
                          and str(raw_free.get("source") or "") == "local_compatibility")
@@ -1906,8 +1697,6 @@ class TwoStageOrchestrator:
                 if frame is None:
                     raise ValueError("精简分析缺少K线快照")
                 stage = "stage1" if stage_label == "Stage 1" else "stage2"
-                # Mutate the audit list too: record what was actually sent,
-                # including when the primary failed midway through this call.
                 messages[:] = build_messages(frame, stage)
                 if stage == "stage1":
                     import json
@@ -1932,8 +1721,6 @@ class TwoStageOrchestrator:
 
                 if is_cancel_or_interrupt(exc):
                     raise
-                # 账号欠费/冻结：主网关会对所有模型返回同一个 403，逐个换模型没有意义，
-                # 直接把整条主网关链标记为已试，让备用链路接管。
                 from pa_agent.ai.gateway_pool import is_account_level_error, is_gateway_base
 
                 if is_account_level_error(exc) and self._settings is not None:
@@ -1942,12 +1729,6 @@ class TwoStageOrchestrator:
                             tried_provider_keys.add(
                                 (str(cand.base_url).strip(), str(cand.model).strip())
                             )
-                    # 内部实现细节：不输出渠道信息。
-                # Layer 0a: the spare model. Rate limits are the one failure the
-                # primary keeps hitting (tpm/rpm), and this model shares the same
-                # gateway and key while not counting against that budget. Its
-                # own quirks (user-tailed messages, 16384 shared budget) are
-                # handled inside pa_agent.ai.lite_fallback.
                 if not tried_spare_model:
                     from pa_agent.ai.rate_limit import is_rate_limit_error
 
@@ -1966,16 +1747,10 @@ class TwoStageOrchestrator:
                         )
                         if reply_spare is not None:
                             return reply_spare
-                # Layer 0b: spare channel. Preferred over the configured provider
-                # chain because it costs nothing and usually answers faster than
-                # moving the whole session onto another paid provider. The lane
-                # validates internally and returns (reply, Ok, meta) only when a
-                # candidate passed, so a failure here falls through unchanged.
                 if (
                     free_lane is not None
                     and free_lane_state is not None
                     and not free_lane_state.get("tried")
-                    # 主网关：还有没试过的主网关模型时先换模型，备用链路留到池子耗尽后。
                     and not self._ark_pool_pending(
                         provider_fallback_chain, tried_provider_keys
                     )
@@ -1994,8 +1769,6 @@ class TwoStageOrchestrator:
                         reply_free = recovered[0]
                         self._pending_free_meta = recovered[2]
                         return reply_free
-                # Layer 1: generic provider chain. Triggers on any non-cancel
-                # exception (network / 429 / 5xx / timeout). In-memory only.
                 if self._try_next_provider_fallback(
                     tried_keys=tried_provider_keys,
                     fallback_chain=provider_fallback_chain,
@@ -2004,12 +1777,8 @@ class TwoStageOrchestrator:
                 ):
                     last_provider_exc = exc
                     continue
-                # Layer 2: openclaw_* network routing (unchanged).
                 if not self._is_network_error(exc):
                     raise last_provider_exc or exc
-                # Try WorkBuddy fallback first (if model is openclaw_wb),
-                # then TRAE Work CN (if model is openclaw_twc),
-                # then QClaw fallback (if model is openclaw)
                 if not tried_workbuddy and self._try_workbuddy_fallback(
                     original_model=original_model
                 ):
@@ -2048,17 +1817,7 @@ class TwoStageOrchestrator:
         stage_label: str,
         exc: Exception,
     ) -> bool:
-        """Switch the in-memory client to the next unused provider in the chain.
-
-        Returns True when a fallback was applied (caller should retry), False
-        when the chain is exhausted. settings.json is never touched: the switch
-        is session-scoped so a transient outage cannot permanently rewrite the
-        user's primary provider configuration.
-
-        fallback_chain is passed explicitly because the active provider changes
-        on each successful switch; re-reading it would lose the remaining
-        candidates after the first switch.
-        """
+        ""
         if self._settings is None:
             return False
         fallbacks = list(fallback_chain or [])
@@ -2080,7 +1839,6 @@ class TwoStageOrchestrator:
                 tried_keys.add(key)
                 continue
             tried_keys.add(key)
-            # 内部降级细节：不刷 WARNING，也不记录具体模型/渠道。
             logger.debug("%s provider error (%s); moving to next candidate",
                          stage_label, type(exc).__name__)
             try:
@@ -2093,8 +1851,6 @@ class TwoStageOrchestrator:
                 )
                 continue
             self._active_provider = cand
-            # 同一网关内换模型（如主网关额度用完换下一个）仍是同一套协议，
-            # 内部实现细节：不输出渠道信息。
             same_gateway = (
                 str(getattr(cand, "base_url", "") or "").strip()
                 == str(getattr(self._settings.provider, "base_url", "") or "").strip()
@@ -2104,7 +1860,7 @@ class TwoStageOrchestrator:
         return False
 
     def _try_qclaw_fallback(self, *, original_model: str = "") -> bool:
-        """Apply local QClaw provider (like settings Save with model=openclaw)."""
+        ""
         from pa_agent.ai.qclaw_connector import (
             apply_qclaw_provider_to_settings,
             is_openclaw_model,
@@ -2139,7 +1895,7 @@ class TwoStageOrchestrator:
         return True
 
     def _try_workbuddy_fallback(self, *, original_model: str = "") -> bool:
-        """Apply WorkBuddy provider (like settings Save with model=openclaw_wb)."""
+        ""
         from pa_agent.ai.workbuddy_connector import (
             apply_workbuddy_provider_to_settings,
             is_openclaw_wb_model,
@@ -2174,7 +1930,7 @@ class TwoStageOrchestrator:
         return True
 
     def _try_trae_cn_fallback(self, *, original_model: str = "") -> bool:
-        """Apply TRAE Work CN provider (like settings Save with model=openclaw_twc)."""
+        ""
         from pa_agent.ai.trae_connector import (
             apply_trae_cn_provider_to_settings,
             is_openclaw_twc_model,
@@ -2214,7 +1970,7 @@ class TwoStageOrchestrator:
 
     @staticmethod
     def _is_network_error(exc: Exception) -> bool:
-        """Return True if *exc* is a network/timeout error (SDK, httpx, or OS reset)."""
+        ""
         from pa_agent.ai.llm_client import CancelledError
 
         if isinstance(exc, CancelledError):

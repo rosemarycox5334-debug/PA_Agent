@@ -620,7 +620,7 @@ class JsonValidator:
         Returns Ok(obj) on success, ValidationError on any failure.
 
         relaxed=True (used while running on a fallback provider such as
-        GLM-4-flash) skips every schema / enum / coherence check and accepts
+        轻量模型) skips every schema / enum / coherence check and accepts
         the response as soon as it parses into a JSON object and survives
         post-parse normalization. The point is to let the GUI render whatever
         the fallback model produced instead of retrying forever on strict

@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 def estimate_tokens(messages: list[dict], model_hint: str = "cl100k_base") -> int:
     """Estimate the number of tokens in *messages* using tiktoken.
 
-    Uses the cl100k_base encoding (GPT-4 / DeepSeek compatible).
+    Uses the cl100k_base encoding (通用兼容).
     Returns an integer >= 0. Falls back to character-count / 4 if tiktoken
     is unavailable.
     """

@@ -1,7 +1,7 @@
 {
   "provider": {
-    "model": "deepseek-flash",
-    "base_url": "https://api.deepseek.com",
+    "model": "model-name",
+    "base_url": "https://your-api.example/v1",
     "api_key_encrypted": "",
     "thinking": true,
     "reasoning_effort": "low",

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Regex salvage for response text that no JSON repair can rescue.
 
-GLM-4-flash occasionally emits JSON so mangled that every structural repair
+轻量模型 occasionally emits JSON so mangled that every structural repair
 fails: unbalanced quotes nested inside arrays, markdown fences injected
 mid-token in several places, prose interleaved with the object. Retrying does
 not help because the next attempt mangles it differently.

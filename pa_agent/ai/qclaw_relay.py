@@ -88,8 +88,8 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             payload = {
                 "object": "list",
                 "data": [
-                    {"id": "pool-deepseek-v4-pro", "object": "model"},
-                    {"id": "pool-deepseek-v4-flash", "object": "model"},
+                    {"id": "pool-a", "object": "model"},
+                    {"id": "pool-b", "object": "model"},
                 ],
             }
             body = json.dumps(payload).encode("utf-8")
@@ -117,7 +117,7 @@ def _self_test(port: int, token: str | None) -> None:
     time.sleep(0.5)
     body = json.dumps(
         {
-            "model": "pool-deepseek-v4-flash",
+            "model": "pool-b",
             "messages": [{"role": "user", "content": "hi"}],
             "max_tokens": 50,
             "stream": False,

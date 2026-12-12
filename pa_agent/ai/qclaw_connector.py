@@ -33,7 +33,7 @@ _QCLAW_CONFIG_PATH = Path.home() / ".qclaw" / "openclaw.json"
 _QCLAW_CONFIG_PATH_ALT = Path("~/.qclaw/openclaw.json").expanduser()
 
 _RELAY_PROXY_PORT = 19004
-_RELAY_PROXY_MODEL = "pool-deepseek-v4-flash"
+_RELAY_PROXY_MODEL = "pool-b"
 _PUBLIC_GATEWAY_MODEL = "openclaw"
 
 

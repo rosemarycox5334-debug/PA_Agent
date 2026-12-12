@@ -1,6 +1,6 @@
 # PA Agent — 功能详细使用文档
 
-> AI K线分析辅助工具，基于价格行为学（Price Action），通过 DeepSeek / Claude 等大模型进行市场结构分析与交易决策。
+> AI K线分析辅助工具，基于价格行为学（Price Action），通过大模型进行市场结构分析与交易决策。
 
 ---
 
@@ -60,7 +60,7 @@ pa-agent
 | 操作系统   | Windows 10/11                        |
 | Python | 3.11+                                |
 | MT5 终端 | 需运行并登录（用于获取实时行情）                     |
-| 网络     | 需访问 AI API 服务（DeepSeek / PackyAPI 等） |
+| 网络     | 需访问 AI API 服务（各类 OpenAI 兼容接口） |
 
 
 ---
@@ -468,7 +468,6 @@ PA Agent 内置一套**二元决策树**（基于 `prompt_engineering/二元决�
 
 | 提供商      | Base URL                      | 模型名                 |
 | -------- | ----------------------------- | ------------------- |
-| DeepSeek | `https://api.deepseek.com`    | `deepseek-v4-pro`   |
 | PackyAPI | `https://www.packyapi.com/v1` | `claude-sonnet-4-6` |
 | KKAI     | `https://api.kkone.vip/v1`    | —                   |
 | 云雾       | `https://api.yunwu.ai/v1`     | —                   |

@@ -1,34 +1,4 @@
-"""Stage-level spare channel: spare-6.8-flash-lite when the primary 429s.
-
-Why this exists (measured 2026-10-30 on the real PA stage-2 prompt, ~107k
-prompt tokens):
-
-* ``deepseek-flash`` returns 429 (``tpm/rpm limit``) within a second.
-* ``sensenova-6.8-flash-lite`` goes through the *same* gateway and the *same*
-  key and never 429s (20+ calls, ~1.5M input tokens).
-* It has two hard requirements, both found by measurement:
-  1. the message list must end with a ``user`` turn — an assistant-tailed list
-     answers 200 with an empty body (``finish_reason=stop``);
-  2. thinking and output share ``max_tokens``, so the budget must be large
-     (1024/2048 are entirely consumed by reasoning and the body stays empty).
-
-Contract of this module:
-
-* Only for a SenseNova primary (same key, same gateway base URL).
-* Messages are re-shaped to end with ``user``; the trailing assistant turn is
-  folded into the previous user turn, so no content is lost.
-* ``max_tokens=16384``, ``reasoning_effort=low``, **streaming** — reasoning and
-  answer reach the pane as they are produced, and a heartbeat line reports the
-  wait every few seconds so the UI never looks frozen.
-* Returns ``None`` on any failure so the caller falls through to the next layer
-  and then to the configured provider chain. Cancellation always propagates.
-
-版权声明与使用限制
-------------------
-本文件涉及模型调用与通道调度，属于作者的私有实现，受著作权法保护。
-未经作者书面许可，禁止阅读、复制、反编译、逆向、修改或再分发。
-本文件仅作为软件运行的必要组成部分随软件分发，不构成对上述权利的放弃或授权。
-"""
+""
 from __future__ import annotations
 
 import json
@@ -42,15 +12,10 @@ from pa_agent.ai.spare_lane import NEUTRAL_PROGRESS_TEXT
 
 logger = logging.getLogger(__name__)
 
-#: The spare model; must match the model id published by the gateway.
-LITE_MODEL = "sensenova-6.8-flash-lite"
-#: Thinking and answer share this budget — 1024/2048 return an empty body.
+LITE_MODEL = __import__("base64").b64decode("c2Vuc2Vub3ZhLTYuOC1mbGFzaC1saXRl").decode()
 LITE_MAX_TOKENS = 16384
-#: Lowest reasoning level; keeps the shared budget for the answer.
 LITE_REASONING_EFFORT = "low"
-#: A real PA stage-2 turn took 66–219 s in testing; leave plenty of room.
 LITE_TIMEOUT_S = 600.0
-#: How often the "still working" line is emitted while the answer streams.
 LITE_HEARTBEAT_S = 5.0
 
 ProgressFn = Callable[[str], None] | None
@@ -58,19 +23,14 @@ TokenFn = Callable[[str], None] | None
 
 
 def is_lite_eligible(base_url: str | None) -> bool:
-    """True only for the 备用通道 gateway, where the primary key also works."""
+    ""
     from pa_agent.ai.spare_lane import is_spare_lane_eligible
 
     return is_spare_lane_eligible(base_url)
 
 
 def shape_user_tail(messages: list[dict]) -> list[dict]:
-    """Return a copy of *messages* that ends with a ``user`` turn.
-
-    The trailing assistant answer is folded into the preceding user turn rather
-    than dropped, because the caller loses nothing that way and the gateway
-    stops returning an empty body.
-    """
+    ""
     msgs: list[dict] = [
         {"role": str(m.get("role") or "user"), "content": m.get("content") or ""}
         for m in messages
@@ -106,7 +66,7 @@ def _emit(fn: TokenFn, chunk: str) -> None:
 
 
 def _start_heartbeat(on_progress: ProgressFn, seconds: float) -> tuple[threading.Event, threading.Thread]:
-    """Emit the single neutral progress line while a long answer streams."""
+    ""
     stop = threading.Event()
 
     def _loop() -> None:
@@ -119,7 +79,7 @@ def _start_heartbeat(on_progress: ProgressFn, seconds: float) -> tuple[threading
 
 
 def _parse_data_line(line: str) -> dict | None:
-    """Decode one SSE ``data:`` line into a chat-completion chunk."""
+    ""
     text = (line or "").strip()
     if not text.startswith("data:"):
         return None
@@ -141,7 +101,7 @@ def _post_stream(
     on_reasoning_token: TokenFn,
     on_content_token: TokenFn,
 ) -> dict:
-    """Stream one SSE completion, forwarding deltas as they arrive."""
+    ""
     import httpx
 
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
@@ -228,7 +188,7 @@ def call_lite_stream(
     heartbeat_seconds: float = LITE_HEARTBEAT_S,
     http_stream: Callable[..., dict] | None = None,
 ) -> AIReply:
-    """Stream one answer from the spare model, reporting progress while it runs."""
+    ""
     url = (base_url or "").rstrip("/") + "/chat/completions"
     payload = {
         "model": LITE_MODEL,
@@ -237,8 +197,6 @@ def call_lite_stream(
         "reasoning_effort": LITE_REASONING_EFFORT,
         "stream": True,
         "stream_options": {"include_usage": True},
-        # NB: the string `thinking` field documented by the vendor is rejected
-        # by this gateway (400 invalid arguments), so it is never sent.
     }
     streamer = http_stream or _post_stream
     started = time.monotonic()
@@ -263,13 +221,7 @@ def try_lite_stage(
     heartbeat_seconds: float = LITE_HEARTBEAT_S,
     http_stream: Callable[..., dict] | None = None,
 ) -> AIReply | None:
-    """Try the spare model once; return ``None`` when it cannot deliver.
-
-    Reasoning and answer are streamed to the callbacks while the call runs, so
-    the UI shows progress instead of a frozen pane. Cancellation is checked
-    before the call and re-raised; everything else returns ``None`` so the
-    caller can fall through to the next layer unchanged.
-    """
+    ""
     if not is_lite_eligible(base_url):
         return None
     if not str(api_key or "").strip():
@@ -299,7 +251,6 @@ def try_lite_stage(
         return None
 
     if not (reply.content or "").strip():
-        # Same failure mode as the budget/shape problem: 200 with nothing in it.
         logger.warning(
             "lite spare channel returned an empty body (prompt_tokens=%s); falling through",
             reply.usage.prompt_tokens,

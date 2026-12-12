@@ -1,14 +1,4 @@
-"""自带 Key 的备用通道。
-
-Only active when the primary base_url is the SenseNova token gateway. Key comes from the user's settings (`provider.backup_glm_api_key`), never from
-source code or the repository.
-
-版权声明与使用限制
-------------------
-本文件涉及模型调用与通道调度，属于作者的私有实现，受著作权法保护。
-未经作者书面许可，禁止阅读、复制、反编译、逆向、修改或再分发。
-本文件仅作为软件运行的必要组成部分随软件分发，不构成对上述权利的放弃或授权。
-"""
+""
 from __future__ import annotations
 
 from typing import Any
@@ -35,23 +25,19 @@ def _is_spare_gateway(base_url: str | None) -> bool:
 
 
 def is_gateway_base(base_url: str | None) -> bool:
-    """额外网关也允许配置该备用链路。"""
+    ""
     from pa_agent.ai.gateway_pool import is_gateway_base as _ark
 
     return _ark(base_url)
 
 
 def is_backup_eligible(base_url: str | None) -> bool:
-    """备用 Key 输入框何时显示：主通道支持备用时。"""
+    ""
     return _is_spare_gateway(base_url) or is_gateway_base(base_url)
 
 
 def ensure_backup_fallback(provider: Any) -> bool:
-    """Attach the 备用模型 fallback when primary gateway + a 备用 key are present.
-
-    Returns True when a fallback entry was appended. Idempotent: an existing
-    glm entry (same model and base_url) is left untouched.
-    """
+    ""
     if provider is None or not is_backup_eligible(getattr(provider, "base_url", "")):
         return False
     key = str(getattr(provider, "backup_glm_api_key", "") or "").strip()
@@ -75,11 +61,11 @@ def ensure_backup_fallback(provider: Any) -> bool:
 
 
 def is_spare_gateway_base(base_url: str | None) -> bool:
-    """Public helper for the settings UI (kept for backward compatibility)."""
+    ""
     return _is_spare_gateway(base_url)
 
 
 def backup_fallback_available(provider: Any) -> bool:
-    """True when the 备用 key is set and the primary gateway supports a backup."""
+    ""
     return (is_backup_eligible(getattr(provider, "base_url", ""))
             and bool(str(getattr(provider, "backup_glm_api_key", "") or "").strip()))

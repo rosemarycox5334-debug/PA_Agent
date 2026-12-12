@@ -2,7 +2,7 @@
 
 Reference: https://github.com/Miku-cy/MiMo-API-Compat-Fix
 
-MiMo uses an OpenAI-compatible API with DeepSeek-style ``reasoning_content``.
+MiMo uses an OpenAI-compatible API with 标准风格 ``reasoning_content``.
 When an assistant message contains ``tool_calls`` but omits ``reasoning_content``,
 the upstream API returns HTTP 400. Multi-turn conversations should also pass back
 historical ``reasoning_content`` for best results.

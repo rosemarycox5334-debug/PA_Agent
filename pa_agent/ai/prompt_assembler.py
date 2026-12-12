@@ -1592,7 +1592,7 @@ class PromptAssembler:
     ) -> list[dict]:
         """Build Stage 2 messages, optionally chaining after Stage 1 for KV cache.
 
-        Prefix-chain mode (DeepSeek native, default when safe):
+        Prefix-chain mode (native, default when safe):
           [system, user(S1…), assistant(S1 JSON), user(S2 task only)]
 
         Standalone mode (OpenClaw Agent and similar):

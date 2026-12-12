@@ -497,7 +497,7 @@ class ConversationWidget(QWidget):
             f"  未命中缓存：{total_input - total_cached:,}（按原价计费）\n"
             f"输出 token：{total_output:,}\n"
             f"合计：{total_tokens:,}\n\n"
-            "DeepSeek KV Cache 缓存命中的 token 按 10% 价格计费，可大幅降低 API 费用。"
+            "KV Cache 缓存命中的 token 按折扣价格计费，可降低 API 费用。"
         )
 
     def clear(self) -> None:

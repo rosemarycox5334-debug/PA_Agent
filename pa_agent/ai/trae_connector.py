@@ -1,25 +1,4 @@
-"""TRAE Work CN connector for PA Agent.
-
-Detects the local TRAE Work CN (TRAE SOLO CN) installation, reads its auth
-JWT token and device info, and routes PA Agent through TRAE's cloud
-model infrastructure (glm-5.2 / glm-5.1 via llm_utils_chat API).
-
-Usage::
-
-    from pa_agent.ai.trae_connector import (
-        detect_trae_cn,
-        trae_cn_provider_settings,
-    )
-
-    if detect_trae_cn():
-        settings.provider = trae_cn_provider_settings()
-
-版权声明与使用限制
-------------------
-本文件涉及模型调用与通道调度，属于作者的私有实现，受著作权法保护。
-未经作者书面许可，禁止阅读、复制、反编译、逆向、修改或再分发。
-本文件仅作为软件运行的必要组成部分随软件分发，不构成对上述权利的放弃或授权。
-"""
+""
 
 from __future__ import annotations
 
@@ -36,17 +15,12 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 _TRAE_MODEL = "openclaw_twc"
-# Default model for /api/ide/v1/llm_raw_chat. Verified working models include:
-#   seed_m8, Doubao_1_5_thinking_pro, deepseek-R1, deepseek-V3, deepseek-V3-0324
-# seed_m8 is a balanced general-purpose chat model (non-reasoning, fast).
 _TRAE_DEFAULT_INTERNAL_MODEL = "seed_m8"
 
-# TRAE Work CN known data directories (Windows).
-# The running app is "TRAE SOLO CN"; older installs may use "Trae CN".
 _APPDATA = os.environ.get("APPDATA", "").strip()
 
 def _candidate_data_dirs() -> list[Path]:
-    """Return candidate TRAE data dirs, most-likely-first."""
+    ""
     dirs: list[Path] = []
     env_override = os.environ.get("TRAE_CN_DATA_DIR", "").strip()
     if env_override:
@@ -55,7 +29,6 @@ def _candidate_data_dirs() -> list[Path]:
         for name in ("TRAE SOLO CN", "Trae CN"):
             dirs.append(Path(_APPDATA) / name)
     dirs.append(Path.home() / ".trae-cn")
-    # Deduplicate while preserving order.
     seen: set[str] = set()
     out: list[Path] = []
     for d in dirs:
@@ -67,11 +40,10 @@ def _candidate_data_dirs() -> list[Path]:
 
 
 def _find_data_dir() -> Path | None:
-    """Return the first candidate data dir that has storage.json or local_env.json."""
+    ""
     for d in _candidate_data_dirs():
         env = d / "ModularData" / "ckg_server" / "local_env.json"
         storage = d / "User" / "GlobalStorage" / "storage.json"
-        # Also check legacy paths (lowercase globalStorage).
         storage_alt = d / "User" / "globalStorage" / "storage.json"
         if env.exists() or storage.exists() or storage_alt.exists():
             return d
@@ -80,7 +52,6 @@ def _find_data_dir() -> Path | None:
 
 _TRAE_CN_DATA_DIR = _find_data_dir()
 
-# Resolve concrete paths from the detected data dir.
 def _storage_path() -> Path | None:
     if _TRAE_CN_DATA_DIR is None:
         return None
@@ -107,27 +78,17 @@ def _logs_path() -> Path | None:
 
 _TRAE_CN_TOKEN_FILE = Path.home() / ".trae_cn_token"
 
-# TRAE cloud API endpoint (from local_env.json host_map / log analysis).
-# The working chat endpoint is /api/ide/v1/llm_raw_chat (verified by live test).
-# It accepts {messages, model_name} and streams SSE with `output` events whose
-# payload has `response` (content) and `reasoning_content` (thinking) fields.
 _DEFAULT_TRAE_API_HOST = "https://trae-api-cn.mchost.guru"
 _TRAE_API_CHAT_PATH = "/api/ide/v1/llm_raw_chat"
-# Legacy endpoint kept for reference; returns "param is invalid" for chat use.
 _TRAE_API_UTILS_CHAT_PATH = "/api/agent/v3/llm_utils_chat"
 
-# App identity headers (from TRAE log analysis — constant across sessions).
 _TRAE_APP_ID = "6eefa01c-1036-4c7e-9ca5-d891f63bfcd8"
 
-# JWT regex: eyJ...eyJ...sig
 _JWT_RE = re.compile(
     rb"eyJ[A-Za-z0-9_\-]{20,}\.[A-Za-z0-9_\-]{20,}\.[A-Za-z0-9_\-]{20,}"
 )
 
-# ── AES-128-CBC decryption for storage.json "tc\x05" prefixed values ──────────
 
-# Hardcoded salt arrays from TRAE SOLO CN main.js (byteCrypto module).
-# salt = Rte XOR $te
 _CRYPTO_SALT_A = bytes([
     82, 9, 106, 213, 48, 54, 165, 56, 191, 64, 163, 158, 129, 243, 215, 251,
     124, 227, 57, 130, 155, 47, 255, 135, 52, 142, 67, 68, 196, 222, 233, 203,
@@ -142,22 +103,12 @@ _CRYPTO_SALT_B = bytes([
 ])
 _CRYPTO_SALT = bytes(a ^ b for a, b in zip(_CRYPTO_SALT_A, _CRYPTO_SALT_B))
 
-# Header magic: tc\x05\x10\x00\x00
 _CRYPTO_HEADER = bytes([116, 99, 5, 16, 0, 0])
 _CRYPTO_KEY_MATERIAL_LEN = 32
 
 
 def _decrypt_trae_value(encrypted: str) -> str | None:
-    """Decrypt a "tc\\x05"-prefixed value from TRAE storage.json.
-
-    The value is base64-encoded. After decoding:
-    - bytes[0:6]   = header magic [116,99,5,16,0,0]
-    - bytes[6:38]  = 32-byte random key material
-    - bytes[38:]   = AES-128-CBC ciphertext
-
-    Key derivation: SHA-512(SHA-512(key_material) + salt), first 16 bytes = AES key,
-    next 16 bytes = IV. Decrypted payload = SHA-512(body) + body (UTF-8 text).
-    """
+    ""
     try:
         from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
         from cryptography.hazmat.primitives.padding import PKCS7
@@ -206,14 +157,9 @@ def _decrypt_trae_value(encrypted: str) -> str | None:
         return None
 
 
-# ── Model alias detection ────────────────────────────────────────────────────
 
 def is_openclaw_twc_model(model: str | None) -> bool:
-    """True when the user selected TRAE Work CN's model route.
-
-    Accepts the bare alias ``openclaw_twc`` and variants such as
-    ``openclaw_twc/glm-5.2`` (specific model under TRAE route).
-    """
+    ""
     m = (model or "").strip().lower()
     if not m:
         return False
@@ -224,12 +170,11 @@ def should_use_trae_cn_provider(
     model: str | None,
     base_url: str | None = None,
 ) -> bool:
-    """True when settings Save should auto-configure from TRAE Work CN."""
+    ""
     from pa_agent.ai.qclaw_connector import is_openclaw_model
     from pa_agent.ai.qoder_connector import is_openclaw_qc_model
     from pa_agent.ai.workbuddy_connector import is_openclaw_wb_model
 
-    # Other openclaw routes take precedence.
     if (
         is_openclaw_model(model)
         or is_openclaw_wb_model(model)
@@ -247,7 +192,7 @@ def should_use_trae_cn_provider(
 
 
 def is_trae_cn_route(provider: Any) -> bool:
-    """True when provider targets TRAE Work CN's cloud API."""
+    ""
     model = str(getattr(provider, "model", "") or "").strip().lower()
     if is_openclaw_twc_model(model):
         return True
@@ -266,11 +211,7 @@ def is_trae_cn_route(provider: Any) -> bool:
 
 
 def resolve_trae_cn_api_model(model: str | None) -> str:
-    """Resolve the actual model name to send to TRAE's API.
-
-    ``openclaw_twc/glm-5.1`` -> ``glm-5.1``
-    ``openclaw_twc`` -> ``glm-5.2`` (default)
-    """
+    ""
     raw = (model or "").strip()
     if raw.lower().startswith(f"{_TRAE_MODEL}/"):
         suffix = raw[len(_TRAE_MODEL) + 1:]
@@ -278,10 +219,9 @@ def resolve_trae_cn_api_model(model: str | None) -> str:
     return _TRAE_DEFAULT_INTERNAL_MODEL
 
 
-# ── Detection ─────────────────────────────────────────────────────────────────
 
 def detect_trae_cn() -> bool:
-    """Return True if TRAE Work CN is installed and has auth data."""
+    ""
     if os.environ.get("TRAE_CN_API_TOKEN"):
         return True
     if _TRAE_CN_TOKEN_FILE.exists():
@@ -291,24 +231,14 @@ def detect_trae_cn() -> bool:
     return False
 
 
-# ── Token extraction ──────────────────────────────────────────────────────────
 
 def _extract_trae_cn_token() -> str | None:
-    """Try to extract TRAE CN auth JWT from multiple sources.
-
-    Priority:
-    1. ``TRAE_CN_API_TOKEN`` env var — manual override
-    2. ``~/.trae_cn_token`` file — manual override
-    3. Decrypted from storage.json ``iCubeAuthInfo://icube.cloudide`` (primary)
-    4. Most recent JWT found in TRAE log files (fallback)
-    """
-    # ── Layer 1: Environment variable ─────────────────────────────────────
+    ""
     token = os.environ.get("TRAE_CN_API_TOKEN", "").strip()
     if token:
         logger.debug("Using token from env var TRAE_CN_API_TOKEN")
         return token
 
-    # ── Layer 2: Token file ───────────────────────────────────────────────
     if _TRAE_CN_TOKEN_FILE.exists():
         try:
             token = _TRAE_CN_TOKEN_FILE.read_text(encoding="utf-8").strip()
@@ -318,13 +248,11 @@ def _extract_trae_cn_token() -> str | None:
         except OSError:
             pass
 
-    # ── Layer 3: Decrypt from storage.json (primary, always fresh) ───────
     token = _extract_token_from_storage()
     if token:
         logger.debug("Using token from storage.json (decrypted)")
         return token
 
-    # ── Layer 4: Scan log files for the most recent valid JWT ─────────────
     token = _scan_logs_for_jwt()
     if token:
         logger.debug("Using token from TRAE log files (fallback)")
@@ -334,11 +262,7 @@ def _extract_trae_cn_token() -> str | None:
 
 
 def _extract_token_from_storage() -> str | None:
-    """Decrypt the auth JWT from TRAE's storage.json.
-
-    Looks for ``iCubeAuthInfo://icube.cloudide`` key, whose value is an
-    AES-128-CBC encrypted blob containing JSON with a ``token`` field.
-    """
+    ""
     sp = _storage_path()
     if sp is None:
         return None
@@ -349,12 +273,10 @@ def _extract_token_from_storage() -> str | None:
         logger.debug("Failed to read storage.json: %s", exc)
         return None
 
-    # Try the known auth key. The suffix may vary by authProviderId.
     auth_keys = [
         k for k in storage
         if k.startswith("iCubeAuthInfo://") and k != "iCubeAuthInfo://usertag"
     ]
-    # Prefer "icube.cloudide" first.
     auth_keys.sort(key=lambda k: 0 if "icube.cloudide" in k else 1)
 
     for key in auth_keys:
@@ -376,7 +298,7 @@ def _extract_token_from_storage() -> str | None:
 
 
 def _scan_logs_for_jwt() -> str | None:
-    """Scan TRAE log files for the most recent (non-expired) JWT token."""
+    ""
     lp = _logs_path()
     if lp is None:
         return None
@@ -401,19 +323,16 @@ def _scan_logs_for_jwt() -> str | None:
                     best_iat = iat
                     best_token = jwt
 
-        # If we found a token in this dir, check if it's still valid
         if best_token:
             if not _is_jwt_expired(best_token):
                 return best_token
-            # Keep scanning older dirs — but the most recent is already expired,
-            # so older ones will be too. Break to avoid wasting time.
             break
 
     return best_token
 
 
 def _jwt_issued_at(jwt: str) -> int | None:
-    """Extract 'iat' (issued-at timestamp) from a JWT, or None."""
+    ""
     parts = jwt.split(".")
     if len(parts) != 3:
         return None
@@ -426,7 +345,7 @@ def _jwt_issued_at(jwt: str) -> int | None:
 
 
 def _is_jwt_expired(jwt: str) -> bool:
-    """Check if a JWT token has expired."""
+    ""
     parts = jwt.split(".")
     if len(parts) != 3:
         return True
@@ -441,13 +360,11 @@ def _is_jwt_expired(jwt: str) -> bool:
         return True
 
 
-# ── Device info ───────────────────────────────────────────────────────────────
 
 def _read_device_info() -> dict[str, str]:
-    """Read device_id and machine_id from TRAE local config files."""
+    ""
     info: dict[str, str] = {"device_id": "", "machine_id": ""}
 
-    # device_id from local_env.json
     ep = _env_path()
     if ep is not None:
         try:
@@ -456,7 +373,6 @@ def _read_device_info() -> dict[str, str]:
         except (json.JSONDecodeError, OSError):
             pass
 
-    # machine_id from storage.json (telemetry.machineId)
     sp = _storage_path()
     if sp is not None:
         try:
@@ -469,7 +385,7 @@ def _read_device_info() -> dict[str, str]:
 
 
 def _get_api_host() -> str:
-    """Get the TRAE API host from local_env.json or default."""
+    ""
     ep = _env_path()
     if ep is not None:
         try:
@@ -483,10 +399,9 @@ def _get_api_host() -> str:
     return _DEFAULT_TRAE_API_HOST
 
 
-# ── Provider settings ─────────────────────────────────────────────────────────
 
 def _get_trae_cn_info() -> tuple[str, str, dict[str, str]] | None:
-    """Return (api_host, token, device_info) for TRAE CN, or None."""
+    ""
     token = _extract_trae_cn_token()
     if not token:
         return None
@@ -501,7 +416,7 @@ def trae_cn_provider_settings(
     reasoning_effort: str = "high",
     context_window: int = 128_000,
 ) -> "AIProviderSettings | None":
-    """Return AIProviderSettings for TRAE Work CN's model route."""
+    ""
     from pa_agent.config.settings import AIProviderSettings
 
     info = _get_trae_cn_info()
@@ -541,17 +456,13 @@ def trae_cn_provider_settings(
     return settings
 
 
-# ── Apply to settings ─────────────────────────────────────────────────────────
 
 def apply_trae_cn_provider_to_settings(
     settings: Any,
     *,
     preferred_model: str | None = None,
 ) -> str | None:
-    """Populate *settings.provider* from TRAE Work CN environment.
-
-    Returns None on success, or a user-facing error string.
-    """
+    ""
     from pa_agent.ai.qclaw_connector import is_openclaw_model
     from pa_agent.ai.workbuddy_connector import is_openclaw_wb_model
 
@@ -593,7 +504,6 @@ def apply_trae_cn_provider_to_settings(
     provider.api_key = resolved.api_key
     provider.context_window = resolved.context_window
 
-    # Verify token is not expired
     token = resolved.api_key
     if _is_jwt_expired(token):
         return (
@@ -605,14 +515,13 @@ def apply_trae_cn_provider_to_settings(
     return None
 
 
-# ── Sync on load ──────────────────────────────────────────────────────────────
 
 def sync_trae_cn_provider_on_load(
     settings: Any,
     *,
     save_path: Path | None = None,
 ) -> None:
-    """Refresh token for openclaw_twc routing on load."""
+    ""
     if not detect_trae_cn():
         return
     provider = settings.provider
@@ -636,13 +545,9 @@ def sync_trae_cn_provider_on_load(
             logger.warning("Failed to persist synced TRAE CN provider: %s", exc)
 
 
-# ── Health check ──────────────────────────────────────────────────────────────
 
 def trae_cn_health_check(*, timeout: float = 10.0) -> tuple[bool, str]:
-    """Perform a quick health check against TRAE CN's API.
-
-    Returns a (ok, message) tuple.
-    """
+    ""
     info = _get_trae_cn_info()
     if info is None:
         if detect_trae_cn():

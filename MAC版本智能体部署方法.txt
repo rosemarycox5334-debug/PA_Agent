@@ -393,9 +393,9 @@ EOF
 ================================================================
 
 程序启动后，在 GUI 界面中点击"设置"按钮：
-- Base URL 默认已为 https://api.deepseek.com（DeepSeek 官方接口，一般无需修改）
-- 填入 DeepSeek API Key（在 https://platform.deepseek.com 申请）
-- 模型默认已为 deepseek-flash（可按需改为其它网关支持的名称）
+- Base URL 默认已配置好，一般无需修改
+- 填入对应接口的 API Key
+- 模型默认已配置（可按需改为接口支持的名称）
 - 点击保存
 
 API Key 会被存储在 config/settings.json 中。

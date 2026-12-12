@@ -1,7 +1,7 @@
 """FreeChatSession — post-analysis free-chat session.
 
 Maintains a conversation history anchored to a completed two-stage
-AnalysisRecord and sends follow-up messages to the DeepSeek API.
+AnalysisRecord and sends follow-up messages to the 模型 API.
 
 Design reference: design.md §B.17
 
@@ -307,7 +307,7 @@ class FreeChatSession:
 
         Layer 0 — spare channel: only for an eligible primary gateway
                   primary, exactly like the two-stage pipeline.
-        Layer 1 — ``settings.provider.fallbacks`` (e.g. glm-4-flash), applied in
+        Layer 1 — ``settings.provider.fallbacks`` (e.g. 备用模型), applied in
                   memory only; settings.json is never rewritten.
 
         A follow-up answer carries no JSON contract, so the free lane accepts

@@ -1,6 +1,8 @@
 """Live AI stream panel: reasoning stream, or content stream when API has no reasoning."""
 from __future__ import annotations
 
+from pa_agent.ai import gateway_pool
+
 import logging
 import time
 from typing import TYPE_CHECKING, Optional
@@ -237,7 +239,7 @@ class AIStreamPanel(QWidget):
             return
         p = self._settings.provider
         base = (p.base_url or "").lower()
-        if "deepseek.com" in base:
+        if gateway_pool.native_base_marker() in base:
             thinking = "enabled" if p.thinking else "disabled"
             self._mode_label.setText(
                 f"API: thinking={thinking} · reasoning_effort={p.reasoning_effort} · {p.model}"
@@ -521,7 +523,7 @@ class AIStreamPanel(QWidget):
             f"  缓存命中：{total_cached:,}（{cache_hit_pct:.1f}%）\n"
             f"  未命中：{total_input - total_cached:,}\n"
             f"输出 token：{total_output:,}\n"
-            "DeepSeek KV Cache 命中的 token 按 10% 价格计费。"
+            "KV Cache 命中的 token 按折扣价格计费。"
         )
 
     def on_stage_prompt_ready(self, stage: str, system: str, user: str) -> None:
