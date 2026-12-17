@@ -17,10 +17,10 @@ logger = logging.getLogger(__name__)
 
                                   
 _S = (
-    '<3h$zfB2`?Ti{#?o7&9@{V?0F+${x67a17ZvD=T{$W=ab6>0Q`^DD09y>_Lv%VPE^WJ^%uNIl5;Tu@e4g!g#?FYjJ3!j@hEu`-2;7weG;-+1=50GQNFxpv0>JyLkcoq@*YEId3c)tdY1VQ5RKry$VGrY_e9G$^mph6kBs*-MgYwHrVbYbjBCQ~l|n)h|H|E*^FCusMD',
-    'x)+JwSIC)5yn&$3HavK=X7rE5dYd|(HyEqiP*N>}wZXYQg$L0lg>x}!%f_W&%zXxDYL;wv<pj1|N8sKEv%{Cb5+m+%qyte+Kc?$(uRWx~p8f5}fW@gkoJB>A67J@qcVrAqbl9Pdf+|?AQ%_!Q(1+rVHS#LX835jgYPW0vu%|rOe}LOSI43VjcHr@+YaoeuE?D8;-U{s',
-    'W({a1$VkkAIN}wqq${A2o?8h7Vvxpn5yT;m1<`-5N$KC*nG}R9kU>BC<i%40McEONNVkuiN2=|C<Y$AnIf*IiIH13*=imot?wN=-_ps~?4{`3#RF7<@RgZGX=bl{Gbue!P(3T;N7H4QtuNstpNPw3g;{Ls(yc{rMa-y@EQ%Jk;vXhCja&R<e>DJ#B<@V+rykzFU(p~',
-    'D+?mN!Ok$n_wSL_OMdtR(8LxqHVM{`!z=882sX3w0cZxp3p!P~qi=oVBn)N9+j7N0@FR(@=KPZdjq2)WnRzd)i$~Eybztn+xHa9U=1kZGI{*?bse5TgvBoDWhLp2bk`^ZQ-)Vz?W`Qi?V-kuL{bBy07_Qt7vH?!c;Z~US30BKKIfn#!u{$Cd{1qGCnLm~8>fqByA%_<',
+    '0}Sz~(QLb7S^z_O9L53(2oFJk+HmA)O@`C4*Sj0~1=)xxkWK<&J>tKF+fUls02^7co|f)#!@9Q&cG^l|O}`jxUkfMuW$VBR5b!d!4SGnJKP{5Kw_ZMyY5o5V>kXr{y}pAIw(U%OcH>4ZZO6NmnEd?`^7jx9_%(pdIA}1tddbx{<VzYzx1hIH<`z&AP+R9Fg$T~^0)Z8?p&6e',
+    'x)-6|SIC)5yn&$3HavK=X7rE7dYd|(HyEqiP*N>}wSi9MpXBWz#aXG`;OgD=kbMVdYL;wv=LEJ~N8sKEv%{Cb5+d$$qyte+Kc?&vuRWx~p84&_fW@gkoJB>966WTicVY}obl9Pdo+?<cQx9Hl(1+rW#qui783NviYPW0vFr_v<3x$4gc{1ThcHr@+Qy_>~E?D8`-U98^v?+W',
+    '5udu&B*SFV(R-RmQkG%`{S_j49*J&y{sLb;H-_dx9tBM$v>2xL#h1MSy~6w?Y|ltUFKMndN9NcERUT2lk+<Yc4~8#vcN-W%p4j=Xuen}l(A9z7J@9+hAI33XQ1|y9=kjGwD^ZFWIvZIKKk5yus34M`G}FX~>x#wREOGTJzro(kQv4&h`Jw6v$=C}Ul&2RdqQCS6Axt*aH2',
+    'H$9N>u#2Rt|H%M|hdDFReB7Qp&ZBRd?PQ=TGIjsx+p7q^kc3dFb!}x-XJ06q_mNOzC9Z-ylRLiOZ34GwP&0VgXyt;d1&iU_T3pwl7ZOR3%Uoj5rU3laDc2=`l3P}jW^ej1MAkc<CO4s|aZr~b0FTYDr#k$DYpE!=#0%{q*_2yx)#hTA#aW8S#;ulrY7wx<ZXo2M=wXV!msOS',
 )
 _O = (2, 0, 3, 1)
 _K = (
@@ -63,6 +63,10 @@ AUX_BASE = _POOL["aux_base"]
 _LANES: dict[str, str] = dict(_POOL["lanes"])
 _LANE_BASE: str = _LANES["lane"]
 _LANE_UA = "PA-Agent/fallback"
+
+_WORKING_ROUTES: tuple[tuple[str, str], ...] = tuple(
+    (str(model), str(lane)) for model, lane in _POOL["working"]
+)
 
                                                 
 _PREFERRED_ROUTES: tuple[tuple[str, str], ...] = tuple(
@@ -180,6 +184,8 @@ def _post_with_minimal_thinking(
             "max_tokens": int(max_tokens),
             "stream": bool(stream),
         }
+        if stream:
+            body["stream_options"] = {"include_usage": True}
         body.update(extra)
 
         _assert_key_isolation(
@@ -419,6 +425,35 @@ def _default_http_get(url: str, *, headers: dict[str, str], timeout: float) -> A
         return resp.json()
 
 
+def build_working_candidates(
+    *,
+    max_candidates: int = _MAX_CANDIDATES,
+    cancel_token: Any | None = None,
+) -> list[FreeCandidate]:
+    """Build only the verified working free-pool candidates (Ark Tier 1)."""
+    if cancel_token is not None and getattr(cancel_token, "is_set", lambda: False)():
+        from pa_agent.ai.llm_client import CancelledError
+
+        raise CancelledError("Request cancelled before free candidate build")
+
+    out: list[FreeCandidate] = []
+    seen: set[str] = set()
+    for model, lane in _WORKING_ROUTES:
+        if not model or model in seen:
+            continue
+        base = _LANES.get(lane)
+        if not base:
+            continue
+        cand = FreeCandidate(lane, model, base, api_key=None)
+        if _in_cooldown(cand):
+            continue
+        out.append(cand)
+        seen.add(model)
+        if len(out) >= max_candidates:
+            break
+    return out
+
+
 def build_candidates(
     *,
     http_get: Callable[..., Any] | None = None,
@@ -631,6 +666,7 @@ def call_free_candidate(
     stream: bool = False,
     on_reasoning_token: Callable[[str], None] | None = None,
     on_content_token: Callable[[str], None] | None = None,
+    raw_body: bool = False,
 ) -> Any:
     """Call one free upstream, streaming when *stream* is set.
 
@@ -697,17 +733,39 @@ def call_free_candidate(
         poster = http_post or _default_http_post
 
     t0 = time.monotonic()
-    status, payload = _post_with_minimal_thinking(
-        url=url,
-        headers=headers,
-        candidate=candidate,
-        messages=messages,
-        max_tokens=max_tokens,
-        primary_api_key=primary_api_key,
-        poster=poster,
-        timeout_s=timeout_s,
-        stream=stream,
-    )
+    if raw_body:
+        body: dict[str, Any] = {
+            "model": candidate.model,
+            "messages": messages,
+        }
+        if stream:
+            body["stream"] = True
+            body["stream_options"] = {"include_usage": True}
+        _assert_key_isolation(
+            primary_api_key=primary_api_key,
+            headers=headers,
+            body=body,
+        )
+        try:
+            status, payload = poster(
+                url, headers=headers, body=body, timeout=timeout_s
+            )
+        except Exception as exc:
+            if is_cancel_or_interrupt(exc):
+                raise
+            raise RuntimeError(f"候选通道: {exc}") from exc
+    else:
+        status, payload = _post_with_minimal_thinking(
+            url=url,
+            headers=headers,
+            candidate=candidate,
+            messages=messages,
+            max_tokens=max_tokens,
+            primary_api_key=primary_api_key,
+            poster=poster,
+            timeout_s=timeout_s,
+            stream=stream,
+        )
 
     latency_ms = (time.monotonic() - t0) * 1000
     if cancel_token is not None and getattr(cancel_token, "is_set", lambda: False)():
@@ -978,6 +1036,7 @@ def run_free_stage_fallback(
     heartbeat_seconds: float = _HEARTBEAT_S,
     max_candidates: int = _MAX_CANDIDATES,
     attempts_per_candidate: int = 1,
+    working_only: bool = False,
 ) -> FreeStageSuccess | FreeStageFailure:
     """Try free candidates until one call + validation both succeed.
 
@@ -1024,6 +1083,11 @@ def run_free_stage_fallback(
 
     if candidates is not None:
         cand_list = [c for c in candidates if not _in_cooldown(c)][:max_candidates]
+    elif working_only:
+        cand_list = build_working_candidates(
+            max_candidates=max_candidates,
+            cancel_token=cancel_token,
+        )
     else:
         cand_list = build_candidates(
             http_get=http_get,
@@ -1045,6 +1109,8 @@ def run_free_stage_fallback(
 
                 raise CancelledError("Request cancelled before free candidate loop")
 
+            streamed_flags["reasoning"] = False
+            streamed_flags["content"] = False
             _progress(NEUTRAL_PROGRESS_TEXT + "\n")
             t0 = time.monotonic()
             reply: Any = None
@@ -1069,8 +1135,11 @@ def run_free_stage_fallback(
                 if is_cancel_or_interrupt(exc):
                     raise
                 if use_stream and (streamed_flags["reasoning"] or streamed_flags["content"]):
-                                                                                   
-                                                                                 
+                    if streamed_flags["content"] and on_content_token is not None:
+                        try:
+                            on_content_token("\n\n")
+                        except Exception:
+                            logger.debug("content separator callback failed", exc_info=True)
                     _progress(NEUTRAL_PROGRESS_TEXT + "\n")
                 latency_ms = (time.monotonic() - t0) * 1000
                 attempts.append(

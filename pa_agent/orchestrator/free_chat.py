@@ -293,6 +293,16 @@ class FreeChatSession:
 
     # ── Layered spare channels ────────────────────────────────────────────────
 
+    def _is_ark_v3(self) -> bool:
+        if self._settings is None:
+            return False
+        provider = getattr(self._settings, "provider", None)
+        if provider is None:
+            return False
+        from pa_agent.ai.builtin_pool import matches_ark_v3
+
+        return matches_ark_v3(getattr(provider, "base_url", "") or "")
+
     def _chat_with_spare_channels(
         self,
         messages: list[dict],
@@ -305,27 +315,49 @@ class FreeChatSession:
     ) -> AIReply:
         """Ask the primary provider, then the layered spare channels.
 
-        Layer 0 — spare channel: only for an eligible primary gateway
-                  primary, exactly like the two-stage pipeline.
-        Layer 1 — ``settings.provider.fallbacks`` (e.g. 备用模型), applied in
-                  memory only; settings.json is never rewritten.
-
-        A follow-up answer carries no JSON contract, so the free lane accepts
-        any non-empty prose instead of validating a stage schema. Cancellation
-        and interrupt errors always propagate untouched.
+        When the configured base_url matches the primary /api/v3 gateway,
+        follows the 3-tier order:
+        Tier 1 — working free pool
+        Tier 2 — primary gateway endpoint
+        Tier 3 — reserve builtin pool (streaming first, then non-streaming)
+        followed by any user-configured fallback chain.
         """
         from pa_agent.ai.llm_client import CancelledError as _CancelledError
         from pa_agent.ai.spare_lane import is_cancel_or_interrupt as _is_cancel
 
-        primary_exc: BaseException | None = None
-        try:
-            return self._client.stream_chat(
+        ark_v3 = self._is_ark_v3()
+        if ark_v3:
+            _progress(on_progress, NEUTRAL_PROGRESS_TEXT + "\n")
+            reply = self._try_free_pool(
                 messages,
+                cancel_token=cancel_token,
                 on_reasoning_token=on_reasoning_token,
                 on_content_token=on_content_token,
+                on_progress=on_progress,
+                working_only=True,
+            )
+            if reply is not None:
+                return reply
+
+        primary_exc: BaseException | None = None
+        primary_content_emitted = {"flag": False}
+
+        def _wrapped_content(chunk: str) -> None:
+            primary_content_emitted["flag"] = True
+            if on_content_token is not None:
+                on_content_token(chunk)
+
+        try:
+            reply_primary = self._client.stream_chat(
+                messages,
+                on_reasoning_token=on_reasoning_token,
+                on_content_token=_wrapped_content if on_content_token is not None else None,
                 cancel_token=cancel_token,
                 reasoning_effort=reasoning_effort,
             )
+            if ark_v3 and not str(getattr(reply_primary, "content", "") or "").strip():
+                raise RuntimeError("接口返回空内容")
+            return reply_primary
         except _CancelledError:
             raise
         except BaseException as exc:  # noqa: BLE001
@@ -339,13 +371,13 @@ class FreeChatSession:
         )
         _progress(on_progress, NEUTRAL_PROGRESS_TEXT + "\n")
 
-        # Rate limits get the spare model first: same gateway and key, so no
-        # credential switch, and it does not consume the tpm/rpm budget the
-        # primary just tripped.
-        from pa_agent.ai.rate_limit import is_rate_limit_error
-
-        if is_rate_limit_error(primary_exc):
-            reply = self._try_spare_model(
+        if ark_v3:
+            if primary_content_emitted["flag"] and on_content_token is not None:
+                try:
+                    on_content_token("\n\n")
+                except Exception:  # noqa: BLE001
+                    logger.debug("free-chat separator callback failed", exc_info=True)
+            reply = self._try_builtin_pool(
                 messages,
                 cancel_token=cancel_token,
                 on_reasoning_token=on_reasoning_token,
@@ -354,16 +386,32 @@ class FreeChatSession:
             )
             if reply is not None:
                 return reply
+        else:
+            # Rate limits get the spare model first: same gateway and key, so no
+            # credential switch, and it does not consume the tpm/rpm budget the
+            # primary just tripped.
+            from pa_agent.ai.rate_limit import is_rate_limit_error
 
-        reply = self._try_free_pool(
-            messages,
-            cancel_token=cancel_token,
-            on_reasoning_token=on_reasoning_token,
-            on_content_token=on_content_token,
-            on_progress=on_progress,
-        )
-        if reply is not None:
-            return reply
+            if is_rate_limit_error(primary_exc):
+                reply = self._try_spare_model(
+                    messages,
+                    cancel_token=cancel_token,
+                    on_reasoning_token=on_reasoning_token,
+                    on_content_token=on_content_token,
+                    on_progress=on_progress,
+                )
+                if reply is not None:
+                    return reply
+
+            reply = self._try_free_pool(
+                messages,
+                cancel_token=cancel_token,
+                on_reasoning_token=on_reasoning_token,
+                on_content_token=on_content_token,
+                on_progress=on_progress,
+            )
+            if reply is not None:
+                return reply
 
         reply = self._try_provider_fallback(
             messages,
@@ -429,6 +477,7 @@ class FreeChatSession:
         on_reasoning_token: "Callable[[str], None] | None",
         on_content_token: "Callable[[str], None] | None",
         on_progress: "Callable[[str], None] | None",
+        working_only: bool = False,
     ) -> AIReply | None:
         """Layer 0: rotate the spare candidates and accept the first usable answer."""
         if self._settings is None:
@@ -437,6 +486,7 @@ class FreeChatSession:
         if provider is None:
             return None
 
+        from pa_agent.ai.builtin_pool import matches_ark_v3
         from pa_agent.ai.spare_lane import (
             FreeStageSuccess,
             is_cancel_or_interrupt as _is_cancel,
@@ -444,7 +494,11 @@ class FreeChatSession:
             run_free_stage_fallback,
         )
 
-        if not is_spare_lane_eligible(getattr(provider, "base_url", "") or ""):
+        base_url = getattr(provider, "base_url", "") or ""
+        if working_only:
+            if not matches_ark_v3(base_url):
+                return None
+        elif not is_spare_lane_eligible(base_url):
             return None
 
         try:
@@ -457,6 +511,9 @@ class FreeChatSession:
                 on_content_token=on_content_token,
                 on_progress=on_progress,
                 stream=True,
+                heartbeat_seconds=10.0 if working_only else 5.0,
+                attempts_per_candidate=1,
+                working_only=working_only,
             )
         except BaseException as exc:  # noqa: BLE001
             if _is_cancel(exc):
@@ -472,6 +529,59 @@ class FreeChatSession:
                     "free-chat follow-up answered by spare channel: %s",
                     getattr(getattr(outcome, "candidate", None), "model", "?"),
                 )
+                return reply
+        return None
+
+    def _try_builtin_pool(
+        self,
+        messages: list[dict],
+        *,
+        cancel_token: CancelToken,
+        on_reasoning_token: "Callable[[str], None] | None",
+        on_content_token: "Callable[[str], None] | None",
+        on_progress: "Callable[[str], None] | None",
+    ) -> AIReply | None:
+        """Tier 3: reserve builtin pool (streaming first, then non-streaming)."""
+        if self._settings is None:
+            return None
+        provider = getattr(self._settings, "provider", None)
+        if provider is None:
+            return None
+
+        from pa_agent.ai.builtin_pool import (
+            builtin_ready,
+            is_builtin_eligible,
+            try_builtin_candidates,
+        )
+        from pa_agent.ai.spare_lane import is_cancel_or_interrupt as _is_cancel
+
+        if not is_builtin_eligible(getattr(provider, "base_url", "") or ""):
+            return None
+        if not builtin_ready():
+            return None
+
+        try:
+            recovered = try_builtin_candidates(
+                list(messages),
+                validate=_accept_any_reply,
+                cancel_token=cancel_token,
+                on_reasoning_token=on_reasoning_token,
+                on_content_token=on_content_token,
+                on_progress=on_progress,
+                heartbeat_seconds=10.0,
+                stream=True,
+            )
+        except BaseException as exc:  # noqa: BLE001
+            if _is_cancel(exc):
+                raise
+            logger.warning("free-chat builtin fallback failed: %s", exc)
+            return None
+
+        if recovered is not None:
+            reply = recovered[0]
+            if reply is not None and str(getattr(reply, "content", "") or "").strip():
+                self.spare_channel_used = "builtin"
+                logger.warning("已由备用链路接管 free-chat")
                 return reply
         return None
 

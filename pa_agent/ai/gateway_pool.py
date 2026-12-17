@@ -119,6 +119,11 @@ def is_account_level_error(exc: BaseException | str | None) -> bool:
             "overdue balance",
             "account has been suspended",
             "arrear",
+            "authenticationerror",
+            "invalid api key",
+            "invalid_api_key",
+            "unauthorized",
+            "error code: 401",
         )
     )
 

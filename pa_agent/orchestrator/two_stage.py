@@ -479,6 +479,7 @@ class TwoStageOrchestrator:
         s1_usage_calls: list[Any] = []
         s1_fallback_meta: dict[str, Any] | None = None
         s1_free_lane_state: dict[str, bool] = {"tried": False}
+        s1_command_lane_state: dict[str, bool] = {"tried": False}
         reply_s1: Any = None
         result_s1: Any = None
         s1_validation_attempts = 0
@@ -505,6 +506,7 @@ class TwoStageOrchestrator:
                     on_progress=on_stage1_content,
                     reason=str(exc),
                     frame=frame,
+                    ark_tier1_only=self._ark_backup_first(),
                 ),
                 free_lane_state=s1_free_lane_state,
                 command_lane=lambda: self._try_builtin_stage(
@@ -514,7 +516,9 @@ class TwoStageOrchestrator:
                     on_reasoning_token=_on_s1_reasoning,
                     on_content_token=_on_s1_content,
                     cancel_token=cancel_token,
+                    on_progress=on_stage1_content,
                 ),
+                command_lane_state=s1_command_lane_state,
                 on_progress=on_stage1_content,
             )
         except Exception as exc:
@@ -652,6 +656,33 @@ class TwoStageOrchestrator:
                     else "阶段一输出未通过校验"
                 ),
                 frame=frame,
+            )
+            if recovered is not None:
+                reply_s1, result_s1, s1_fallback_meta = recovered
+                s1_primary_error = None
+                s1_usage_calls.append(getattr(reply_s1, "usage", None))
+                if s1_fallback_meta:
+                    raw = dict(getattr(reply_s1, "raw", None) or {})
+                    raw.update(s1_fallback_meta)
+                    try:
+                        reply_s1.raw = raw
+                    except Exception:  # noqa: BLE001
+                        pass
+
+        if (
+            not s1_command_lane_state["tried"]
+            and self._builtin_eligible()
+            and (s1_primary_error is not None or isinstance(result_s1, ValidationError))
+        ):
+            s1_command_lane_state["tried"] = True
+            recovered = self._try_builtin_stage(
+                stage="stage1",
+                messages=messages_s1,
+                validate_reply=_validate_s1_reply,
+                on_reasoning_token=_on_s1_reasoning,
+                on_content_token=_on_s1_content,
+                cancel_token=cancel_token,
+                on_progress=on_stage1_content,
             )
             if recovered is not None:
                 reply_s1, result_s1, s1_fallback_meta = recovered
@@ -899,6 +930,7 @@ class TwoStageOrchestrator:
         s2_usage_calls: list[Any] = []
         s2_fallback_meta: dict[str, Any] | None = None
         s2_free_lane_state: dict[str, bool] = {"tried": False}
+        s2_command_lane_state: dict[str, bool] = {"tried": False}
         reply_s2: Any = None
         result_s2: Any = None
         s2_validation_attempts = 0
@@ -930,6 +962,7 @@ class TwoStageOrchestrator:
                     reason=str(exc),
                     frame=frame,
                     stage1_json=stage1_json,
+                    ark_tier1_only=self._ark_backup_first(),
                 ),
                 free_lane_state=s2_free_lane_state,
                 command_lane=lambda: self._try_builtin_stage(
@@ -939,7 +972,9 @@ class TwoStageOrchestrator:
                     on_reasoning_token=_on_s2_reasoning,
                     on_content_token=_on_s2_content,
                     cancel_token=cancel_token,
+                    on_progress=on_stage2_content,
                 ),
+                command_lane_state=s2_command_lane_state,
                 on_progress=on_stage2_content,
             )
         except Exception as exc:
@@ -1083,6 +1118,33 @@ class TwoStageOrchestrator:
                 ),
                 frame=frame,
                 stage1_json=stage1_json,
+            )
+            if recovered is not None:
+                reply_s2, result_s2, s2_fallback_meta = recovered
+                s2_primary_error = None
+                s2_usage_calls.append(getattr(reply_s2, "usage", None))
+                if s2_fallback_meta:
+                    raw = dict(getattr(reply_s2, "raw", None) or {})
+                    raw.update(s2_fallback_meta)
+                    try:
+                        reply_s2.raw = raw
+                    except Exception:  # noqa: BLE001
+                        pass
+
+        if (
+            not s2_command_lane_state["tried"]
+            and self._builtin_eligible()
+            and (s2_primary_error is not None or isinstance(result_s2, ValidationError))
+        ):
+            s2_command_lane_state["tried"] = True
+            recovered = self._try_builtin_stage(
+                stage="stage2",
+                messages=messages_s2,
+                validate_reply=_validate_s2_reply,
+                on_reasoning_token=_on_s2_reasoning,
+                on_content_token=_on_s2_content,
+                cancel_token=cancel_token,
+                on_progress=on_stage2_content,
             )
             if recovered is not None:
                 reply_s2, result_s2, s2_fallback_meta = recovered
@@ -1247,17 +1309,17 @@ class TwoStageOrchestrator:
         base_url = getattr(self._settings.provider, "base_url", "")
         if is_spare_lane_eligible(base_url):
             return True
-        from pa_agent.ai.gateway_pool import is_gateway_base
+        from pa_agent.ai.builtin_pool import matches_ark_v3
 
-        return is_gateway_base(base_url)
+        return matches_ark_v3(base_url)
 
     def _ark_backup_first(self) -> bool:
         ""
         if self._settings is None:
             return False
-        from pa_agent.ai.gateway_pool import is_gateway_base
+        from pa_agent.ai.builtin_pool import matches_ark_v3
 
-        return is_gateway_base(getattr(self._settings.provider, "base_url", ""))
+        return matches_ark_v3(getattr(self._settings.provider, "base_url", ""))
 
     def _ark_pool_pending(self, chain: list[Any], tried_keys: set[tuple[str, str]]) -> bool:
         ""
@@ -1398,6 +1460,7 @@ class TwoStageOrchestrator:
         reason: str = "",
         frame: Any = None,
         stage1_json: dict[str, Any] | None = None,
+        ark_tier1_only: bool = False,
     ) -> tuple[Any, Any, dict[str, Any]] | None:
         ""
         from pa_agent.ai.json_validator import Ok
@@ -1428,14 +1491,14 @@ class TwoStageOrchestrator:
 
         def _accept_any(reply: Any) -> Any:
             result = validate_reply(reply)
+            if ark_tier1_only or stage == "stage1":
+                return result
             from pa_agent.ai.json_validator import coalesce_model_json_text
 
             content = coalesce_model_json_text(
                 getattr(reply, "content", None) or "",
                 getattr(reply, "reasoning_content", None) or "",
             )
-            if stage == "stage1":
-                return result
             return self._accept_fallback_stage2_quality(result, content)
 
         try:
@@ -1448,12 +1511,16 @@ class TwoStageOrchestrator:
                 on_content_token=on_content_token,
                 on_progress=on_progress,
                 stream=True,
-                attempts_per_candidate=2,
+                heartbeat_seconds=10.0 if ark_tier1_only else 5.0,
+                attempts_per_candidate=1 if ark_tier1_only else 2,
+                working_only=ark_tier1_only,
             )
         except Exception as exc:
             if is_cancel_or_interrupt(exc):
                 raise
             logger.warning("fallback free fallback aborted with error: %s", exc)
+            if ark_tier1_only:
+                return None
             return self._try_builtin_stage(
                 stage=stage,
                 messages=messages,
@@ -1461,6 +1528,7 @@ class TwoStageOrchestrator:
                 on_reasoning_token=on_reasoning_token,
                 on_content_token=on_content_token,
                 cancel_token=cancel_token,
+                on_progress=on_progress,
             )
 
         if isinstance(outcome, FreeStageSuccess) and isinstance(outcome.result, Ok):
@@ -1491,6 +1559,8 @@ class TwoStageOrchestrator:
                 trace,
             )
             self._last_spare_failure = outcome  # type: ignore[attr-defined]
+            if ark_tier1_only:
+                return None
             if stage == "stage2" and outcome.last_reply is not None:
                 from pa_agent.ai.json_validator import coalesce_model_json_text
 
@@ -1523,6 +1593,8 @@ class TwoStageOrchestrator:
                                 for a in outcome.attempts
                             ],
                         }
+        if ark_tier1_only:
+            return None
         return self._try_builtin_stage(
             stage=stage,
             messages=messages,
@@ -1530,6 +1602,7 @@ class TwoStageOrchestrator:
             on_reasoning_token=on_reasoning_token,
             on_content_token=on_content_token,
             cancel_token=cancel_token,
+            on_progress=on_progress,
         )
 
     def _builtin_eligible(self) -> bool:
@@ -1549,57 +1622,28 @@ class TwoStageOrchestrator:
         on_reasoning_token: Callable[[str], None] | None,
         on_content_token: Callable[[str], None] | None,
         cancel_token: CancelToken,
+        on_progress: Callable[[str], None] | None = None,
     ) -> tuple[Any, Any, dict[str, Any]] | None:
         ""
-        from pa_agent.ai.builtin_pool import (
-            builtin_models,
-            builtin_ready,
-            call_builtin,
-            is_paid_candidate,
-            mark_paid_used,
-            paid_allowed,
-        )
-        from pa_agent.ai.json_validator import Ok
-        from pa_agent.ai.spare_lane import is_cancel_or_interrupt
+        from pa_agent.ai.builtin_pool import builtin_ready, try_builtin_candidates
 
         if not self._builtin_eligible() or not builtin_ready():
             return None
 
-        for index, model in enumerate(builtin_models()):
-            if is_paid_candidate(index):
-                if not paid_allowed():
-                    logger.info("付费候选跳过：距上次调用不足 15 分钟")
-                    continue
-                mark_paid_used()
-            if cancel_token.is_set():
-                from pa_agent.ai.llm_client import CancelledError
-
-                raise CancelledError("Request cancelled before builtin fallback")
-            try:
-                reply = call_builtin(messages, model=model, cancel_token=cancel_token)
-            except Exception as exc:  # noqa: BLE001
-                if is_cancel_or_interrupt(exc):
-                    raise
-                logger.warning("provider fallback candidate #%d failed: %s", index, exc)
-                continue
-
-            if on_content_token is not None and reply.content:
-                on_content_token(reply.content)
-            if on_reasoning_token is not None and reply.reasoning_content:
-                on_reasoning_token(reply.reasoning_content)
-            try:
-                result = validate_reply(reply)
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("provider fallback candidate #%d invalid: %s", index, exc)
-                continue
-            if isinstance(result, Ok):
-                logger.warning("已由备用链路接管 %s（候选 #%d）", stage, index)
-                return reply, result, {
-                    "fallback_provider": "builtin",
-                    "fallback_candidate": index,
-                    "builtin_fallback": True,
-                }
-        return None
+        recovered = try_builtin_candidates(
+            messages,
+            validate=validate_reply,
+            cancel_token=cancel_token,
+            on_reasoning_token=on_reasoning_token,
+            on_content_token=on_content_token,
+            on_progress=on_progress,
+            heartbeat_seconds=10.0,
+            stream=True,
+        )
+        if recovered is not None:
+            cand_idx = recovered[2].get("fallback_candidate", -1)
+            logger.warning("已由备用链路接管 %s（候选 #%s）", stage, cand_idx)
+        return recovered
 
     def _aux_fallback_exception_fields(
         self,
@@ -1650,6 +1694,7 @@ class TwoStageOrchestrator:
         free_lane: Callable[[BaseException], Any] | None = None,
         free_lane_state: dict[str, bool] | None = None,
         command_lane: Callable[[], Any] | None = None,
+        command_lane_state: dict[str, bool] | None = None,
         on_progress: Callable[[str], None] | None = None,
     ) -> Any:
         ""
@@ -1662,7 +1707,7 @@ class TwoStageOrchestrator:
         tried_provider_keys: set[tuple[str, str]] = set()
         last_provider_exc: Exception | None = None
         tried_spare_model = False
-        tried_command = False
+        cmd_state = command_lane_state if command_lane_state is not None else {"tried": False}
         if self._settings is not None:
             from pa_agent.ai.backup_channel import ensure_backup_fallback
 
@@ -1725,15 +1770,29 @@ class TwoStageOrchestrator:
                         reasoning_content="", raw={"source": "local_compatibility", "context": context},
                         usage=AIUsage(), request_id="local-stage1", latency_ms=0,
                     )
+            primary_content_emitted = {"flag": False}
+
+            def _wrapped_primary_content(
+                chunk: str, _em: dict[str, bool] = primary_content_emitted
+            ) -> None:
+                _em["flag"] = True
+                if on_content_token is not None:
+                    on_content_token(chunk)
+
             try:
-                return self._client.stream_chat(
+                reply_primary = self._client.stream_chat(
                     messages,
                     on_reasoning_token=on_reasoning_token,
-                    on_content_token=on_content_token,
+                    on_content_token=_wrapped_primary_content if on_content_token is not None else None,
                     cancel_token=cancel_token,
                     thinking=False if lite else thinking,
                     reasoning_effort="low" if lite else reasoning_effort,
                 )
+                if self._ark_backup_first() and not (
+                    getattr(reply_primary, "content", None) or ""
+                ).strip():
+                    raise RuntimeError("接口返回空内容")
+                return reply_primary
             except Exception as exc:
                 from pa_agent.ai.spare_lane import is_cancel_or_interrupt
 
@@ -1787,8 +1846,13 @@ class TwoStageOrchestrator:
                         reply_free = recovered[0]
                         self._pending_free_meta = recovered[2]
                         return reply_free
-                if command_lane is not None and not tried_command:
-                    tried_command = True
+                if command_lane is not None and not cmd_state.get("tried"):
+                    cmd_state["tried"] = True
+                    if primary_content_emitted["flag"] and on_content_token is not None:
+                        try:
+                            on_content_token("\n\n")
+                        except Exception:  # noqa: BLE001
+                            logger.debug("primary content separator callback failed", exc_info=True)
                     recovered = None
                     try:
                         recovered = command_lane()

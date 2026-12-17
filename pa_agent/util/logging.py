@@ -78,6 +78,7 @@ class DropRateLimitExhaustedFilter(logging.Filter):
 _SPARE_DIAGNOSTIC_LOGGERS = (
     "pa_agent.ai.lite_fallback",
     "pa_agent.ai.backup_channel",
+    "pa_agent.ai.builtin_pool",
     "pa_agent.ai.lite_contract",
     "pa_agent.orchestrator.free_chat",
 )
